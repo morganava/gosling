@@ -9,7 +9,7 @@ description = "A library implementing an asynchrynous, bi-directional, dynamic, 
 repository = "https://github.com/blueprint-freespeech/gosling"
 
 [dependencies]
-bson = "2.0"
+bson = "3.0"
 thiserror = "1.0"
 
 [dev-dependencies]
