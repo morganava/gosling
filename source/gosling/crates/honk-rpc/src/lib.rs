@@ -5,9 +5,11 @@ mod byte_counter;
 pub mod honk_rpc;
 
 // new stuff
+pub mod error;
 pub mod error_code;
 pub mod packet;
 pub mod packet_parser;
+pub mod packet_writer;
 
 // Honk-RPC semver is packed into an i32
 pub(crate) const fn semver_to_i32(major: u8, minor: u8, patch: u8) -> i32 {
