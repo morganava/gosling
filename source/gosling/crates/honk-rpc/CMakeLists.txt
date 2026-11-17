@@ -1,11 +1,14 @@
 set(honk_rpc_depends
     Cargo.toml
     src/byte_counter.rs
+    src/error.rs
     src/error_code.rs
     src/honk_rpc.rs
     src/lib.rs
     src/packet.rs
-    src/packet_parser.rs)
+    src/packet_parser.rs
+    src/packet_writer.rs
+)
 
 set(honk_rpc_outputs
     ${CARGO_TARGET_DIR}/${CARGO_PROFILE}/libhonk_rpc.d
