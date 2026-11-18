@@ -33,9 +33,12 @@ pub enum ProtocolErrorCode {
 }
 
 #[derive(Debug, PartialEq)]
+pub struct RuntimeErrorCode(i32);
+
+#[derive(Debug, PartialEq)]
 pub enum ErrorCode {
     // application errors
-    Runtime(i32),
+    Runtime(RuntimeErrorCode),
     // fatal protocol error odes
     Protocol(ProtocolErrorCode),
 }
@@ -44,7 +47,7 @@ impl From<i32> for ErrorCode {
     fn from(value: i32) -> ErrorCode {
         use ProtocolErrorCode::*;
         match value {
-            1i32.. => ErrorCode::Runtime(value),
+            1i32.. => ErrorCode::Runtime(RuntimeErrorCode(value)),
             0i32 => ErrorCode::Protocol(Zero),
             -1i32 => ErrorCode::Protocol(BsonParseFailed),
             -2i32 => ErrorCode::Protocol(MessageTooBig),
@@ -67,7 +70,7 @@ impl From<ErrorCode> for i32 {
     fn from(err: ErrorCode) -> Self {
         use ProtocolErrorCode::*;
         match err {
-            ErrorCode::Runtime(val) => val,
+            ErrorCode::Runtime(val) => val.0,
             ErrorCode::Protocol(Zero) => 0i32,
             ErrorCode::Protocol(BsonParseFailed) => -1i32,
             ErrorCode::Protocol(MessageTooBig) => -2i32,

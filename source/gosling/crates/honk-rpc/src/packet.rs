@@ -106,7 +106,7 @@ fn test_from_packet_for_bson_document() -> anyhow::Result<()> {
         (
             Packet::Error {
                 cookie: Some(1i64),
-                code: ErrorCode::Runtime(1i32),
+                code: ErrorCode::from(1i32),
                 message: None,
                 data: None,
             },
@@ -115,7 +115,7 @@ fn test_from_packet_for_bson_document() -> anyhow::Result<()> {
         (
             Packet::Error {
                 cookie: None,
-                code: ErrorCode::Runtime(1i32),
+                code: ErrorCode::from(1i32),
                 message: Some("error!".to_string()),
                 data: None,
             },
@@ -124,7 +124,7 @@ fn test_from_packet_for_bson_document() -> anyhow::Result<()> {
         (
             Packet::Error {
                 cookie: None,
-                code: ErrorCode::Runtime(1i32),
+                code: ErrorCode::from(1i32),
                 message: None,
                 data: Some(bson::doc! {}.into()),
             },

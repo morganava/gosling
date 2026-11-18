@@ -285,7 +285,7 @@ impl PacketParser {
 fn test_try_parse_packets() -> anyhow::Result<()> {
     let mut parser = PacketParser::default();
 
-    let valid_message_bytes: Vec<u8> = bson::doc!{"honk_rpc" : HONK_RPC_VERSION, "sections" : [{"id" : ERROR_SECTION_ID, "code" : i32::from(ErrorCode::Runtime(1i32))}]}.to_vec().unwrap();
+    let valid_message_bytes: Vec<u8> = bson::doc!{"honk_rpc" : HONK_RPC_VERSION, "sections" : [{"id" : ERROR_SECTION_ID, "code" : 1i32}]}.to_vec().unwrap();
 
     let packet_buffers = [
         // not enough bytes
@@ -295,7 +295,7 @@ fn test_try_parse_packets() -> anyhow::Result<()> {
             valid_message_bytes.clone(),
             vec![Packet::Error {
                 cookie: None,
-                code: ErrorCode::Runtime(1i32),
+                code: ErrorCode::from(1i32),
                 message: None,
                 data: None,
             }],
@@ -307,13 +307,13 @@ fn test_try_parse_packets() -> anyhow::Result<()> {
             vec![
                 Packet::Error {
                     cookie: None,
-                    code: ErrorCode::Runtime(1i32),
+                    code: ErrorCode::from(1i32),
                     message: None,
                     data: None,
                 },
                 Packet::Error {
                     cookie: None,
-                    code: ErrorCode::Runtime(1i32),
+                    code: ErrorCode::from(1i32),
                     message: None,
                     data: None,
                 },
@@ -342,7 +342,7 @@ fn test_try_parse_packet() -> anyhow::Result<()> {
         // not enough bytes
         (vec!{}, vec!{}, Ok(0usize)),
         // a valid message
-        (bson::doc!{"honk_rpc" : HONK_RPC_VERSION, "sections" : [{"id" : ERROR_SECTION_ID, "code" : i32::from(ErrorCode::Runtime(1i32))}]}.to_vec().unwrap(), vec!{Packet::Error{cookie: None, code: ErrorCode::Runtime(1i32), message: None, data: None}}, Ok(60usize)),
+        (bson::doc!{"honk_rpc" : HONK_RPC_VERSION, "sections" : [{"id" : ERROR_SECTION_ID, "code" : 1i32}]}.to_vec().unwrap(), vec!{Packet::Error{cookie: None, code: ErrorCode::from(1i32), message: None, data: None}}, Ok(60usize)),
     ];
 
     let mut packet_buffer: Vec<Packet> = Default::default();
@@ -478,7 +478,7 @@ fn try_parse_message_bson() -> anyhow::Result<()> {
         ),
         // single error section
         (
-            bson::doc! {"honk_rpc" : HONK_RPC_VERSION, "sections" : [{"id" : 0i32, "code" : i32::from(ErrorCode::Runtime(1i32))}]},
+            bson::doc! {"honk_rpc" : HONK_RPC_VERSION, "sections" : [{"id" : 0i32, "code" : 1i32}]},
             Ok(()),
         ),
         // invalid sections type
@@ -517,10 +517,10 @@ fn test_try_parse_section() -> anyhow::Result<()> {
         ),
         // valid error sectiont
         (
-            bson::doc! {"id" : ERROR_SECTION_ID, "code" : i32::from(ErrorCode::Runtime(1i32))},
+            bson::doc! {"id" : ERROR_SECTION_ID, "code" : 1i32},
             Ok(Packet::Error {
                 cookie: None,
-                code: ErrorCode::Runtime(1i32),
+                code: ErrorCode::from(1i32),
                 message: None,
                 data: None,
             }),
@@ -558,10 +558,10 @@ fn test_try_parse_error_section() -> anyhow::Result<()> {
         (bson::doc! {}, Err(ErrorCode::Protocol(SectionParseFailed))),
         // minimal valid
         (
-            bson::doc! {"code" : i32::from(ErrorCode::Runtime(1i32))},
+            bson::doc! {"code" : 1i32},
             Ok(Packet::Error {
                 cookie: None,
-                code: ErrorCode::Runtime(1i32),
+                code: ErrorCode::from(1i32),
                 message: None,
                 data: None,
             }),
@@ -573,40 +573,40 @@ fn test_try_parse_error_section() -> anyhow::Result<()> {
         ),
         // valid cookie
         (
-            bson::doc! {"code" : i32::from(ErrorCode::Runtime(1i32)), "cookie" : 1i64},
+            bson::doc! {"code" : 1i32, "cookie" : 1i64},
             Ok(Packet::Error {
                 cookie: Some(1i64),
-                code: ErrorCode::Runtime(1i32),
+                code: ErrorCode::from(1i32),
                 message: None,
                 data: None,
             }),
         ),
         // invalid cookie type
         (
-            bson::doc! {"code" : i32::from(ErrorCode::Runtime(1i32)), "cookie" : {}},
+            bson::doc! {"code" : 1i32, "cookie" : {}},
             Err(ErrorCode::Protocol(SectionParseFailed)),
         ),
         // valid message
         (
-            bson::doc! {"code" : i32::from(ErrorCode::Runtime(1i32)), "message" : "hello"},
+            bson::doc! {"code" : 1i32, "message" : "hello"},
             Ok(Packet::Error {
                 cookie: None,
-                code: ErrorCode::Runtime(1i32),
+                code: ErrorCode::from(1i32),
                 message: Some("hello".to_string()),
                 data: None,
             }),
         ),
         // invalid message type
         (
-            bson::doc! {"code" : i32::from(ErrorCode::Runtime(1i32)), "message" : {}},
+            bson::doc! {"code" : 1i32, "message" : {}},
             Err(ErrorCode::Protocol(SectionParseFailed)),
         ),
         // valid data
         (
-            bson::doc! {"code" : i32::from(ErrorCode::Runtime(1i32)), "data" : {}},
+            bson::doc! {"code" : 1i32, "data" : {}},
             Ok(Packet::Error {
                 cookie: None,
-                code: ErrorCode::Runtime(1i32),
+                code: ErrorCode::from(1i32),
                 message: None,
                 data: Some(bson::Bson::Document(bson::doc! {})),
             }),

@@ -274,7 +274,7 @@ fn test_try_write_packets() -> anyhow::Result<()> {
         (
             vec![Packet::Error{
                 cookie: Some(1i64),
-                code: ErrorCode::Runtime(1i32),
+                code: ErrorCode::from(1i32),
                 message: Some("failure".to_string()),
                 data: Some(bson::doc!{}.into()),
             }],
