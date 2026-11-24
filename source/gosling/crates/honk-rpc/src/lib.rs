@@ -8,6 +8,7 @@ pub mod honk_rpc;
 pub mod error;
 pub mod error_code;
 pub mod packet;
+pub mod packet_handler;
 pub mod packet_parser;
 pub mod packet_writer;
 

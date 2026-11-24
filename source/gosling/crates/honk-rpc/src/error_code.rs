@@ -1,4 +1,4 @@
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ProtocolErrorCode {
     /// Invalid error code
     Zero,
@@ -34,8 +34,19 @@ pub enum ProtocolErrorCode {
     Unknown(i32),
 }
 
-#[derive(Debug, PartialEq)]
-pub struct RuntimeErrorCode(i32);
+#[derive(Clone, Debug, Eq, Ord, PartialOrd, PartialEq)]
+pub struct RuntimeErrorCode {
+    value: i32,
+}
+
+impl RuntimeErrorCode {
+    pub const fn new<const VALUE: i32>() -> Self {
+        const {
+            assert!(VALUE > 0);
+        }
+        Self { value: VALUE }
+    }
+}
 
 #[derive(Debug, PartialEq)]
 pub enum ErrorCode {
@@ -49,7 +60,7 @@ impl From<i32> for ErrorCode {
     fn from(value: i32) -> ErrorCode {
         use ProtocolErrorCode::*;
         match value {
-            1i32.. => ErrorCode::Runtime(RuntimeErrorCode(value)),
+            1i32.. => ErrorCode::Runtime(RuntimeErrorCode { value }),
             0i32 => ErrorCode::Protocol(Zero),
             -1i32 => ErrorCode::Protocol(BsonParseFailed),
             -2i32 => ErrorCode::Protocol(MessageTooBig),
@@ -63,8 +74,21 @@ impl From<i32> for ErrorCode {
             -10i32 => ErrorCode::Protocol(RequestVersionInvalid),
             -11i32 => ErrorCode::Protocol(ResponseCookieInvalid),
             -12i32 => ErrorCode::Protocol(ResponseStateInvalid),
+            -13i32 => ErrorCode::Protocol(ErrorCookieInvalid),
             value => ErrorCode::Protocol(Unknown(value)),
         }
+    }
+}
+
+impl From<ProtocolErrorCode> for ErrorCode {
+    fn from(value: ProtocolErrorCode) -> ErrorCode {
+        ErrorCode::Protocol(value)
+    }
+}
+
+impl From<RuntimeErrorCode> for ErrorCode {
+    fn from(value: RuntimeErrorCode) -> ErrorCode {
+        ErrorCode::Runtime(value)
     }
 }
 
@@ -72,7 +96,7 @@ impl From<ErrorCode> for i32 {
     fn from(err: ErrorCode) -> Self {
         use ProtocolErrorCode::*;
         match err {
-            ErrorCode::Runtime(val) => val.0,
+            ErrorCode::Runtime(val) => val.value,
             ErrorCode::Protocol(Zero) => 0i32,
             ErrorCode::Protocol(BsonParseFailed) => -1i32,
             ErrorCode::Protocol(MessageTooBig) => -2i32,
