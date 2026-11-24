@@ -30,8 +30,8 @@ pub(crate) const fn i32_to_semver(ver: i32) -> Option<(u8, u8, u8)> {
     }
 }
 
-// Honk-RPC version 0.1.0
-pub(crate) const HONK_RPC_VERSION: i32 = semver_to_i32(0, 1, 0);
+// Honk-RPC version 0.2.0
+pub(crate) const HONK_RPC_VERSION: i32 = semver_to_i32(0, 2, 0);
 
 // default max message size per spec
 pub(crate) const MAX_MESSAGE_SIZE: usize = 4096;

@@ -1,4 +1,4 @@
-# Honk-RPC v0.1.0
+# Honk-RPC v0.2.0
 
 #### Richard Pospesel <[richard@blueprintforfreespeech.org](mailto:richard@blueprintforfreespeech.org)>
 
@@ -99,6 +99,8 @@ Zero is not a valid error code and SHALL be treated as fatal.
 Positive codes are reserved for application-specific errors. Such errors
 MAY be either fatal or non-fatal depending on what is appropriate for the application. How non-fatal errors should be handled is up to the application developer and outside the scope of the Honk-RPC protocol.
 
+A received error section containing an unrecognized request cookie MUST be replied to with the fatal `error_cookie_invalid` protocol error.
+
 #### Error Section Format
 
 ```
@@ -129,6 +131,8 @@ typedef enum class error_code : int32_t {
   response_cookie_invalid      = -11,
   // provided response state is not valid
   response_state_invalid       = -12,
+  // cookie provided in (runtime) error message is not recognized
+  error_cookie_invalid         = -13
 } error_code_t;
 
 document error_section {

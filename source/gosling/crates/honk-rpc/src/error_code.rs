@@ -28,6 +28,8 @@ pub enum ProtocolErrorCode {
     ResponseCookieInvalid,
     /// Provided response state is not valid.
     ResponseStateInvalid,
+    /// Provided (runtime) error cookie is not recognized
+    ErrorCookieInvalid,
     /// Represents an unknown error with a specific error code.
     Unknown(i32),
 }
@@ -84,6 +86,7 @@ impl From<ErrorCode> for i32 {
             ErrorCode::Protocol(RequestVersionInvalid) => -10i32,
             ErrorCode::Protocol(ResponseCookieInvalid) => -11i32,
             ErrorCode::Protocol(ResponseStateInvalid) => -12i32,
+            ErrorCode::Protocol(ErrorCookieInvalid) => -13i32,
             ErrorCode::Protocol(Unknown(val)) => val,
         }
     }
