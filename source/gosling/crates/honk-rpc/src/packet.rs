@@ -2,26 +2,43 @@
 use crate::error_code::*;
 use crate::*;
 
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct Cookie(pub(crate) i64);
+
+impl Cookie {
+    pub(crate) fn next(&mut self) -> Self {
+        let result = Cookie(self.0);
+        self.0 += 1i64;
+        result
+    }
+}
+
+impl From<Cookie> for bson::Bson {
+    fn from(value: Cookie) -> bson::Bson {
+        bson::Bson::Int64(value.0)
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Packet {
     Error {
-        cookie: Option<i64>,
+        cookie: Option<Cookie>,
         code: ErrorCode,
         message: Option<String>,
         data: Option<bson::Bson>,
     },
     Request {
-        cookie: Option<i64>,
+        cookie: Option<Cookie>,
         namespace: String,
         function: String,
         version: i32,
         arguments: bson::document::Document,
     },
     ResponsePending {
-        cookie: i64,
+        cookie: Cookie,
     },
     ResponseComplete {
-        cookie: i64,
+        cookie: Cookie,
         result: Option<bson::Bson>,
     },
 }
@@ -105,7 +122,7 @@ fn test_from_packet_for_bson_document() -> anyhow::Result<()> {
         // Error packets
         (
             Packet::Error {
-                cookie: Some(1i64),
+                cookie: Some(Cookie(1i64)),
                 code: ErrorCode::from(1i32),
                 message: None,
                 data: None,
@@ -143,7 +160,7 @@ fn test_from_packet_for_bson_document() -> anyhow::Result<()> {
         ),
         (
             Packet::Request {
-                cookie: Some(1i64),
+                cookie: Some(Cookie(1i64)),
                 namespace: "".to_string(),
                 function: "test".to_string(),
                 version: 0i32,
@@ -183,19 +200,21 @@ fn test_from_packet_for_bson_document() -> anyhow::Result<()> {
         ),
         // Response packets
         (
-            Packet::ResponsePending { cookie: 1i64 },
+            Packet::ResponsePending {
+                cookie: Cookie(1i64),
+            },
             bson::doc! {"id" : RESPONSE_SECTION_ID, "cookie" : 1i64, "state" : PENDING_REQUEST_STATE},
         ),
         (
             Packet::ResponseComplete {
-                cookie: 1i64,
+                cookie: Cookie(1i64),
                 result: None,
             },
             bson::doc! {"id" : RESPONSE_SECTION_ID, "cookie" : 1i64, "state" : COMPLETE_REQUEST_STATE},
         ),
         (
             Packet::ResponseComplete {
-                cookie: 1i64,
+                cookie: Cookie(1i64),
                 result: Some(bson::doc! {}.into()),
             },
             bson::doc! {"id" : RESPONSE_SECTION_ID, "cookie" : 1i64, "state" : COMPLETE_REQUEST_STATE, "result": {}},

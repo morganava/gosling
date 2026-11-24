@@ -6,6 +6,8 @@ use std::io::Write;
 
 // crate
 use crate::error::Error;
+#[cfg(test)]
+use crate::packet::Cookie;
 use crate::packet::Packet;
 use crate::*;
 
@@ -166,7 +168,7 @@ fn test_message_split() -> anyhow::Result<()> {
 fn test_message_write_to_byte_vec() -> anyhow::Result<()> {
     let messages = [(
         Message::new(vec![bson::Document::from(Packet::ResponsePending {
-            cookie: 1i64,
+            cookie: Cookie(1i64),
         })
         .into()]),
         vec![
@@ -196,7 +198,7 @@ fn test_try_serialize_message() -> anyhow::Result<()> {
         (
             // single message
             Message::new(vec![bson::Document::from(Packet::ResponsePending {
-                cookie: 1i64,
+                cookie: Cookie(1i64),
             })
             .into()]),
             77,
@@ -211,8 +213,8 @@ fn test_try_serialize_message() -> anyhow::Result<()> {
         (
             // splits message into two to accomodate max message size
             Message::new(vec![
-                bson::Document::from(Packet::ResponsePending { cookie: 1i64 }).into(),
-                bson::Document::from(Packet::ResponsePending { cookie: 1i64 }).into(),
+                bson::Document::from(Packet::ResponsePending { cookie: Cookie(1i64) }).into(),
+                bson::Document::from(Packet::ResponsePending { cookie: Cookie(1i64) }).into(),
             ]),
             77,
             vec![
@@ -223,8 +225,8 @@ fn test_try_serialize_message() -> anyhow::Result<()> {
         (
             // larger max message size so we can send two sections in a single emessage
             Message::new(vec![
-                bson::Document::from(Packet::ResponsePending { cookie: 1i64 }).into(),
-                bson::Document::from(Packet::ResponsePending { cookie: 2i64 }).into(),
+                bson::Document::from(Packet::ResponsePending { cookie: Cookie(1i64) }).into(),
+                bson::Document::from(Packet::ResponsePending { cookie: Cookie(2i64) }).into(),
             ]),
             120,
             vec![120, 0, 0, 0, 16, 104, 111, 110, 107, 95, 114, 112, 99, 0, 0, 2, 0, 0, 4, 115, 101, 99, 116, 105, 111, 110, 115, 0, 91, 0, 0, 0, 3, 48, 0, 40, 0, 0, 0, 16, 105, 100, 0, 2, 0, 0, 0, 18, 99, 111, 111, 107, 105, 101, 0, 1, 0, 0, 0, 0, 0, 0, 0, 16, 115, 116, 97, 116, 101, 0, 0, 0, 0, 0, 0, 3, 49, 0, 40, 0, 0, 0, 16, 105, 100, 0, 2, 0, 0, 0, 18, 99, 111, 111, 107, 105, 101, 0, 2, 0, 0, 0, 0, 0, 0, 0, 16, 115, 116, 97, 116, 101, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -233,8 +235,8 @@ fn test_try_serialize_message() -> anyhow::Result<()> {
         (
             // smaller max message size that is too small even if we split
             Message::new(vec![
-                bson::Document::from(Packet::ResponsePending { cookie: 1i64 }).into(),
-                bson::Document::from(Packet::ResponsePending { cookie: 2i64 }).into(),
+                bson::Document::from(Packet::ResponsePending { cookie: Cookie(1i64) }).into(),
+                bson::Document::from(Packet::ResponsePending { cookie: Cookie(2i64) }).into(),
             ]),
             76,
             vec![],
@@ -243,8 +245,8 @@ fn test_try_serialize_message() -> anyhow::Result<()> {
         (
             // smaller max message size that is too small to split the second message so the write fails
             Message::new(vec![
-                bson::Document::from(Packet::ResponsePending { cookie: 1i64 }).into(),
-                bson::Document::from(Packet::ResponseComplete { cookie: 2i64, result: Some(bson::doc!{}.into()) }).into(),
+                bson::Document::from(Packet::ResponsePending { cookie: Cookie(1i64) }).into(),
+                bson::Document::from(Packet::ResponseComplete { cookie: Cookie(2i64), result: Some(bson::doc!{}.into()) }).into(),
             ]),
             89,
             vec![],
@@ -273,7 +275,7 @@ fn test_try_write_packets() -> anyhow::Result<()> {
         // single error packet
         (
             vec![Packet::Error{
-                cookie: Some(1i64),
+                cookie: Some(Cookie(1i64)),
                 code: ErrorCode::from(1i32),
                 message: Some("failure".to_string()),
                 data: Some(bson::doc!{}.into()),
@@ -285,7 +287,7 @@ fn test_try_write_packets() -> anyhow::Result<()> {
         // single request packet
         (
             vec![Packet::Request{
-                cookie: Some(2i64),
+                cookie: Some(Cookie(2i64)),
                 namespace: "honk".to_string(),
                 function: "test".to_string(),
                 version: 1i32,
@@ -297,49 +299,49 @@ fn test_try_write_packets() -> anyhow::Result<()> {
         ),
         // single respond pending packet
         (
-            vec![Packet::ResponsePending{cookie: 1i64}],
+            vec![Packet::ResponsePending{cookie: Cookie(1i64)}],
             77,
             vec![77, 0, 0, 0, 16, 104, 111, 110, 107, 95, 114, 112, 99, 0, 0, 2, 0, 0, 4, 115, 101, 99, 116, 105, 111, 110, 115, 0, 48, 0, 0, 0, 3, 48, 0, 40, 0, 0, 0, 16, 105, 100, 0, 2, 0, 0, 0, 18, 99, 111, 111, 107, 105, 101, 0, 1, 0, 0, 0, 0, 0, 0, 0, 16, 115, 116, 97, 116, 101, 0, 0, 0, 0, 0, 0, 0, 0],
             Ok(())
         ),
         // single response complete packet
         (
-            vec![Packet::ResponseComplete{cookie: 1i64, result: Some(bson::doc!{}.into())}],
+            vec![Packet::ResponseComplete{cookie: Cookie(1i64), result: Some(bson::doc!{}.into())}],
             90,
             vec![90, 0, 0, 0, 16, 104, 111, 110, 107, 95, 114, 112, 99, 0, 0, 2, 0, 0, 4, 115, 101, 99, 116, 105, 111, 110, 115, 0, 61, 0, 0, 0, 3, 48, 0, 53, 0, 0, 0, 16, 105, 100, 0, 2, 0, 0, 0, 18, 99, 111, 111, 107, 105, 101, 0, 1, 0, 0, 0, 0, 0, 0, 0, 16, 115, 116, 97, 116, 101, 0, 1, 0, 0, 0, 3, 114, 101, 115, 117, 108, 116, 0, 5, 0, 0, 0, 0, 0, 0, 0],
             Ok(())
         ),
         // packet with too small max message size
         (
-            vec![Packet::ResponsePending{cookie: 1i64}],
+            vec![Packet::ResponsePending{cookie: Cookie(1i64)}],
             76,
             vec![],
             Err(Error::MessageSplitFailed(vec![bson::doc!{"id": RESPONSE_SECTION_ID, "cookie": 1i64, "state": PENDING_REQUEST_STATE}.into()]))
         ),
         // multiple packets
         (
-            vec![Packet::ResponsePending{cookie: 1i64}, Packet::ResponsePending{cookie: 2i64}],
+            vec![Packet::ResponsePending{cookie: Cookie(1i64)}, Packet::ResponsePending{cookie: Cookie(2i64)}],
             120,
             vec![120, 0, 0, 0, 16, 104, 111, 110, 107, 95, 114, 112, 99, 0, 0, 2, 0, 0, 4, 115, 101, 99, 116, 105, 111, 110, 115, 0, 91, 0, 0, 0, 3, 48, 0, 40, 0, 0, 0, 16, 105, 100, 0, 2, 0, 0, 0, 18, 99, 111, 111, 107, 105, 101, 0, 1, 0, 0, 0, 0, 0, 0, 0, 16, 115, 116, 97, 116, 101, 0, 0, 0, 0, 0, 0, 3, 49, 0, 40, 0, 0, 0, 16, 105, 100, 0, 2, 0, 0, 0, 18, 99, 111, 111, 107, 105, 101, 0, 2, 0, 0, 0, 0, 0, 0, 0, 16, 115, 116, 97, 116, 101, 0, 0, 0, 0, 0, 0, 0, 0],
             Ok(())
         ),
         // multiple packets that get split
         (
-            vec![Packet::ResponsePending{cookie: 1i64}, Packet::ResponsePending{cookie: 2i64}],
+            vec![Packet::ResponsePending{cookie: Cookie(1i64)}, Packet::ResponsePending{cookie: Cookie(2i64)}],
             77,
             vec![77, 0, 0, 0, 16, 104, 111, 110, 107, 95, 114, 112, 99, 0, 0, 2, 0, 0, 4, 115, 101, 99, 116, 105, 111, 110, 115, 0, 48, 0, 0, 0, 3, 48, 0, 40, 0, 0, 0, 16, 105, 100, 0, 2, 0, 0, 0, 18, 99, 111, 111, 107, 105, 101, 0, 1, 0, 0, 0, 0, 0, 0, 0, 16, 115, 116, 97, 116, 101, 0, 0, 0, 0, 0, 0, 0, 0, 77, 0, 0, 0, 16, 104, 111, 110, 107, 95, 114, 112, 99, 0, 0, 2, 0, 0, 4, 115, 101, 99, 116, 105, 111, 110, 115, 0, 48, 0, 0, 0, 3, 48, 0, 40, 0, 0, 0, 16, 105, 100, 0, 2, 0, 0, 0, 18, 99, 111, 111, 107, 105, 101, 0, 2, 0, 0, 0, 0, 0, 0, 0, 16, 115, 116, 97, 116, 101, 0, 0, 0, 0, 0, 0, 0, 0],
             Ok(())
         ),
         // multiple packets that need to be spit but second packet is too big
         (
-            vec![Packet::ResponseComplete{cookie: 1i64, result: Some(bson::doc!{}.into())}, Packet::ResponsePending{cookie: 2i64}],
+            vec![Packet::ResponseComplete{cookie: Cookie(1i64), result: Some(bson::doc!{}.into())}, Packet::ResponsePending{cookie: Cookie(2i64)}],
             77,
             vec![],
             Err(Error::MessageSplitFailed(vec![bson::doc!{"id": RESPONSE_SECTION_ID, "cookie" : 1i64, "state" : COMPLETE_REQUEST_STATE, "result" : {}}.into()]))
         ),
         // multiple packets that need to be spit but second packet is too big
         (
-            vec![Packet::ResponsePending{cookie: 1i64}, Packet::ResponseComplete{cookie: 2i64, result: Some(bson::doc!{}.into())}],
+            vec![Packet::ResponsePending{cookie: Cookie(1i64)}, Packet::ResponseComplete{cookie: Cookie(2i64), result: Some(bson::doc!{}.into())}],
             77,
             vec![],
             Err(Error::MessageSplitFailed(vec![bson::doc!{"id": RESPONSE_SECTION_ID, "cookie" : 2i64, "state" : COMPLETE_REQUEST_STATE, "result" : {}}.into()]))
