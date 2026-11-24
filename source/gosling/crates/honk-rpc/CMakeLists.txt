@@ -6,6 +6,7 @@ set(honk_rpc_depends
     src/honk_rpc.rs
     src/lib.rs
     src/packet.rs
+    src/packet_handler.rs
     src/packet_parser.rs
     src/packet_writer.rs
 )
