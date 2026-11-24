@@ -7,7 +7,7 @@ use std::io::Cursor;
 // crate
 use crate::error_code::ProtocolErrorCode::*;
 use crate::error_code::*;
-use crate::packet::Packet;
+use crate::packet::{Cookie, Packet};
 use crate::*;
 
 //
@@ -187,7 +187,7 @@ impl PacketParser {
         section: &mut bson::document::Document,
     ) -> Result<Packet, ErrorCode> {
         let cookie = match section.get("cookie") {
-            Some(bson::Bson::Int64(cookie)) => Some(*cookie),
+            Some(bson::Bson::Int64(cookie)) => Some(Cookie(*cookie)),
             None => None,
             Some(_) => return Err(ErrorCode::Protocol(SectionParseFailed)),
         };
@@ -217,7 +217,7 @@ impl PacketParser {
         section: &mut bson::document::Document,
     ) -> Result<Packet, ErrorCode> {
         let cookie = match section.get("cookie") {
-            Some(bson::Bson::Int64(cookie)) => Some(*cookie),
+            Some(bson::Bson::Int64(cookie)) => Some(Cookie(*cookie)),
             None => None,
             Some(_) => return Err(ErrorCode::Protocol(SectionParseFailed)),
         };
@@ -258,7 +258,7 @@ impl PacketParser {
         section: &mut bson::document::Document,
     ) -> Result<Packet, ErrorCode> {
         let cookie = match section.get("cookie") {
-            Some(bson::Bson::Int64(cookie)) => *cookie,
+            Some(bson::Bson::Int64(cookie)) => Cookie(*cookie),
             _ => return Err(ErrorCode::Protocol(SectionParseFailed)),
         };
 
@@ -539,7 +539,9 @@ fn test_try_parse_section() -> anyhow::Result<()> {
         // // valid response section
         (
             bson::doc! {"id" : RESPONSE_SECTION_ID, "cookie" : 0i64, "state" : PENDING_REQUEST_STATE},
-            Ok(Packet::ResponsePending { cookie: 0i64 }),
+            Ok(Packet::ResponsePending {
+                cookie: Cookie(0i64),
+            }),
         ),
     ];
 
@@ -575,7 +577,7 @@ fn test_try_parse_error_section() -> anyhow::Result<()> {
         (
             bson::doc! {"code" : 1i32, "cookie" : 1i64},
             Ok(Packet::Error {
-                cookie: Some(1i64),
+                cookie: Some(Cookie(1i64)),
                 code: ErrorCode::from(1i32),
                 message: None,
                 data: None,
@@ -641,7 +643,7 @@ fn test_try_parse_request_section() -> anyhow::Result<()> {
         (
             bson::doc! {"cookie": 1i64, "function" : "test"},
             Ok(Packet::Request {
-                cookie: Some(1i64),
+                cookie: Some(Cookie(1i64)),
                 namespace: "".to_string(),
                 function: "test".to_string(),
                 version: 0i32,
@@ -719,7 +721,9 @@ fn test_try_parse_response_section() -> anyhow::Result<()> {
         // minimal valid pending
         (
             bson::doc! {"cookie" : 1i64, "state" : PENDING_REQUEST_STATE},
-            Ok(Packet::ResponsePending { cookie: 1i64 }),
+            Ok(Packet::ResponsePending {
+                cookie: Cookie(1i64),
+            }),
         ),
         // cookie invalid type
         (
@@ -735,7 +739,7 @@ fn test_try_parse_response_section() -> anyhow::Result<()> {
         (
             bson::doc! {"cookie" : 1i64, "state" : COMPLETE_REQUEST_STATE},
             Ok(Packet::ResponseComplete {
-                cookie: 1i64,
+                cookie: Cookie(1i64),
                 result: None,
             }),
         ),
@@ -743,7 +747,7 @@ fn test_try_parse_response_section() -> anyhow::Result<()> {
         (
             bson::doc! {"cookie" : 1i64, "state" : COMPLETE_REQUEST_STATE, "result" : []},
             Ok(Packet::ResponseComplete {
-                cookie: 1i64,
+                cookie: Cookie(1i64),
                 result: Some(bson::Bson::Array(vec![])),
             }),
         ),
