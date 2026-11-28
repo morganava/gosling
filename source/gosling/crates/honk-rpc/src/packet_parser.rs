@@ -1,5 +1,4 @@
 // std
-use std::collections::VecDeque;
 use std::io::Cursor;
 
 // extern
@@ -23,7 +22,7 @@ pub struct PacketParser {
 
 impl Default for PacketParser {
     fn default() -> Self {
-        Self::new(MAX_MESSAGE_SIZE)
+        Self::new(DEFAULT_MAX_MESSAGE_SIZE)
     }
 }
 
@@ -43,7 +42,7 @@ impl PacketParser {
     pub fn try_parse_packets(
         &mut self,
         bytes: &[u8],
-        out_packets: &mut VecDeque<Packet>,
+        out_packets: &mut Vec<Packet>,
     ) -> Result<usize, ErrorCode> {
         let mut total_offset = 0usize;
         let mut bytes: &[u8] = bytes;
@@ -61,9 +60,7 @@ impl PacketParser {
         }
 
         // finally, move our new packets to the provided buffer
-        for packet in self.packet_buffer.drain(..) {
-            out_packets.push_back(packet);
-        }
+        out_packets.append(&mut self.packet_buffer);
 
         Ok(total_offset)
     }
@@ -322,7 +319,7 @@ fn test_try_parse_packets() -> anyhow::Result<()> {
         ),
     ];
 
-    let mut packet_buffer: VecDeque<Packet> = Default::default();
+    let mut packet_buffer: Vec<Packet> = Default::default();
     for (bytes, packets, result) in packet_buffers {
         packet_buffer.clear();
         // println!("bytes: {bytes:?}, expected result: {result:?}");
@@ -350,7 +347,7 @@ fn test_try_parse_packet() -> anyhow::Result<()> {
         packet_buffer.clear();
         // println!("{bytes:?}");
         assert_eq!(
-            PacketParser::try_parse_packet(bytes.as_slice(), MAX_MESSAGE_SIZE, &mut packet_buffer),
+            PacketParser::try_parse_packet(bytes.as_slice(), DEFAULT_MAX_MESSAGE_SIZE, &mut packet_buffer),
             result
         );
         assert_eq!(packet_buffer, packets);
@@ -363,41 +360,41 @@ fn test_try_parse_packet() -> anyhow::Result<()> {
 fn test_try_parse_size_header() -> anyhow::Result<()> {
     // read size is smaller than required
     assert_eq!(
-        PacketParser::try_parse_size_header(&(-1i32).to_le_bytes(), MAX_MESSAGE_SIZE),
+        PacketParser::try_parse_size_header(&(-1i32).to_le_bytes(), DEFAULT_MAX_MESSAGE_SIZE),
         Err(ErrorCode::Protocol(BsonParseFailed))
     );
     assert_eq!(
-        PacketParser::try_parse_size_header(&(0i32).to_le_bytes(), MAX_MESSAGE_SIZE),
+        PacketParser::try_parse_size_header(&(0i32).to_le_bytes(), DEFAULT_MAX_MESSAGE_SIZE),
         Err(ErrorCode::Protocol(BsonParseFailed))
     );
     assert_eq!(
-        PacketParser::try_parse_size_header(&(1i32).to_le_bytes(), MAX_MESSAGE_SIZE),
+        PacketParser::try_parse_size_header(&(1i32).to_le_bytes(), DEFAULT_MAX_MESSAGE_SIZE),
         Err(ErrorCode::Protocol(BsonParseFailed))
     );
     assert_eq!(
-        PacketParser::try_parse_size_header(&(2i32).to_le_bytes(), MAX_MESSAGE_SIZE),
+        PacketParser::try_parse_size_header(&(2i32).to_le_bytes(), DEFAULT_MAX_MESSAGE_SIZE),
         Err(ErrorCode::Protocol(BsonParseFailed))
     );
     assert_eq!(
-        PacketParser::try_parse_size_header(&(3i32).to_le_bytes(), MAX_MESSAGE_SIZE),
+        PacketParser::try_parse_size_header(&(3i32).to_le_bytes(), DEFAULT_MAX_MESSAGE_SIZE),
         Err(ErrorCode::Protocol(BsonParseFailed))
     );
     assert_eq!(
-        PacketParser::try_parse_size_header(&(4i32).to_le_bytes(), MAX_MESSAGE_SIZE),
+        PacketParser::try_parse_size_header(&(4i32).to_le_bytes(), DEFAULT_MAX_MESSAGE_SIZE),
         Err(ErrorCode::Protocol(BsonParseFailed))
     );
 
     // valid size
     assert_eq!(
-        PacketParser::try_parse_size_header(&128i32.to_le_bytes(), MAX_MESSAGE_SIZE),
+        PacketParser::try_parse_size_header(&128i32.to_le_bytes(), DEFAULT_MAX_MESSAGE_SIZE),
         Ok(128usize)
     );
 
     // invalid size (bigger than specified max message size)
     assert_eq!(
         PacketParser::try_parse_size_header(
-            &(MAX_MESSAGE_SIZE as i32 * 2i32).to_le_bytes(),
-            MAX_MESSAGE_SIZE
+            &(DEFAULT_MAX_MESSAGE_SIZE as i32 * 2i32).to_le_bytes(),
+            DEFAULT_MAX_MESSAGE_SIZE
         ),
         Err(ErrorCode::Protocol(MessageTooBig))
     );

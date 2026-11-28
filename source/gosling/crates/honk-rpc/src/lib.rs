@@ -1,9 +1,5 @@
 #![doc = include_str!("../README.md")]
 
-// legacy stuff
-mod byte_counter;
-pub mod honk_rpc;
-
 // new stuff
 pub mod error;
 pub mod error_code;
@@ -11,6 +7,13 @@ pub mod packet;
 pub mod packet_handler;
 pub mod packet_parser;
 pub mod packet_writer;
+
+pub use error::Error;
+pub use error_code::{ErrorCode, RuntimeErrorCode, ProtocolErrorCode};
+pub use packet::{Cookie, Packet};
+pub use packet_parser::PacketParser;
+pub use packet_handler::{ApiSet, Event, PacketHandler};
+pub use packet_writer::PacketWriter;
 
 // Honk-RPC semver is packed into an i32
 pub(crate) const fn semver_to_i32(major: u8, minor: u8, patch: u8) -> i32 {
@@ -35,12 +38,13 @@ pub(crate) const fn i32_to_semver(ver: i32) -> Option<(u8, u8, u8)> {
 pub(crate) const HONK_RPC_VERSION: i32 = semver_to_i32(0, 2, 0);
 
 // default max message size per spec
-pub(crate) const MAX_MESSAGE_SIZE: usize = 4096;
+pub const DEFAULT_MAX_MESSAGE_SIZE: usize = 4096;
 
 // section id constants
 pub(crate) const ERROR_SECTION_ID: i32 = 0i32;
 pub(crate) const REQUEST_SECTION_ID: i32 = 1i32;
 pub(crate) const RESPONSE_SECTION_ID: i32 = 2i32;
 
+// request state constants
 pub(crate) const PENDING_REQUEST_STATE: i32 = 0i32;
 pub(crate) const COMPLETE_REQUEST_STATE: i32 = 1i32;

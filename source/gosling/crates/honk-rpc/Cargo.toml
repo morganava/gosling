@@ -2,7 +2,7 @@
 name = "honk-rpc"
 authors = ["morgan <morgan@torproject.org>", "Richard Pospesel <richard@blueprintforfreespeech.net>"]
 version = "0.3.1"
-rust-version = "1.67"
+rust-version = "1.70"
 edition = "2021"
 license = "BSD-3-Clause"
 description = "A library implementing an asynchrynous, bi-directional, dynamic, and BSON-based remote procedure call system"
