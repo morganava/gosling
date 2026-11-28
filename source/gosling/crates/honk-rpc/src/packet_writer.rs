@@ -1,5 +1,4 @@
 // std
-use std::collections::VecDeque;
 use std::io::Write;
 
 // extern
@@ -65,7 +64,7 @@ pub struct PacketWriter {
 
 impl Default for PacketWriter {
     fn default() -> Self {
-        Self::new(MAX_MESSAGE_SIZE)
+        Self::new(DEFAULT_MAX_MESSAGE_SIZE)
     }
 }
 
@@ -78,7 +77,7 @@ impl PacketWriter {
     // swaps with provided Vec<u8> buffer
     pub fn try_write_packets(
         &mut self,
-        packets: &mut VecDeque<Packet>,
+        packets: &mut Vec<Packet>,
         out_buffer: &mut Vec<u8>,
     ) -> Result<(), Error> {
         if packets.is_empty() {
@@ -348,11 +347,11 @@ fn test_try_write_packets() -> anyhow::Result<()> {
         ),
     ];
 
-    for (packets, max_message_size, bytes, result) in packets {
+    for (mut packets, max_message_size, bytes, result) in packets {
         let mut packet_writer = PacketWriter::new(max_message_size);
         let mut buffer: Vec<u8> = Default::default();
         assert_eq!(
-            packet_writer.try_write_packets(&mut VecDeque::from(packets), &mut buffer),
+            packet_writer.try_write_packets(&mut packets, &mut buffer),
             result
         );
         assert_eq!(buffer, bytes);

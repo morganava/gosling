@@ -1,9 +1,7 @@
 set(honk_rpc_depends
     Cargo.toml
-    src/byte_counter.rs
     src/error.rs
     src/error_code.rs
-    src/honk_rpc.rs
     src/lib.rs
     src/packet.rs
     src/packet_handler.rs
@@ -31,7 +29,7 @@ add_custom_target(honk_rpc_target
 #
 if (ENABLE_TESTS)
     add_test(NAME honk_rpc_cargo_test
-        COMMAND env CARGO_TARGET_DIR=${CARGO_TARGET_DIR} RUSTFLAGS=${RUSTFLAGS} RUST_BACKTRACE=full cargo test ${CARGO_FLAGS} -- --nocapture
+        COMMAND env CARGO_TARGET_DIR=${CARGO_TARGET_DIR} RUSTFLAGS=${RUSTFLAGS} RUST_BACKTRACE=full cargo test ${CARGO_FLAGS} -- --test-threads=1 --nocapture
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
 endif()

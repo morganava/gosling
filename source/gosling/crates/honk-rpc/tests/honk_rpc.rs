@@ -1,6 +1,6 @@
 // standard
-use std::collections::VecDeque;
-use std::net::{SocketAddr, TcpListener, TcpStream};
+// use std::collections::VecDeque;
+// use std::net::{SocketAddr, TcpListener, TcpStream};
 
 // extern crates
 use bson::doc;
@@ -8,353 +8,763 @@ use data_encoding::HEXLOWER;
 use sha3::{Digest, Sha3_256};
 
 // internal crates
-use honk_rpc::honk_rpc::*;
+use honk_rpc::*;
+
+const RUNTIME_ERROR_INVALID_ARG: RuntimeErrorCode = RuntimeErrorCode::new::<1i32>();
+const RUNTIME_ERROR_NOT_IMPLEMENTED: RuntimeErrorCode = RuntimeErrorCode::new::<2i32>();
+const RUNTIME_ERROR_PANIC: RuntimeErrorCode = RuntimeErrorCode::new::<3i32>();
 
 #[derive(Default)]
-struct TestApiSet {
-    delay_echo_results: VecDeque<(RequestCookie, Result<Option<bson::Bson>, ErrorCode>)>,
+struct TestApis {
+    async_function_results: Vec<(Cookie, Result<Option<bson::Bson>, RuntimeErrorCode>)>,
 }
 
-const RUNTIME_ERROR_INVALID_ARG: ErrorCode = ErrorCode::Runtime(1i32);
-const RUNTIME_ERROR_NOT_IMPLEMENTED: ErrorCode = ErrorCode::Runtime(2i32);
-
-impl TestApiSet {
+impl TestApis {
     // returns the same string arg sent
-    fn echo_0(
-        &mut self,
-        mut args: bson::document::Document,
-    ) -> Option<Result<Option<bson::Bson>, ErrorCode>> {
+    fn echo_0(&self, mut args: bson::document::Document) -> Result<bson::Bson, RuntimeErrorCode> {
         if let Some(bson::Bson::String(val)) = args.get_mut("val") {
             println!("TestApiSet::echo_0(val): val = '{}'", val);
-            // Some((Some(bson::Bson::String(std::mem::take(val))), None))
-            Some(Ok(Some(bson::Bson::String(std::mem::take(val)))))
+            Ok(bson::Bson::String(std::mem::take(val)).into())
         } else {
-            Some(Err(RUNTIME_ERROR_INVALID_ARG))
+            Err(RUNTIME_ERROR_INVALID_ARG.into())
         }
     }
 
     // second version of echo that isn't implemented
-    fn echo_1(
-        &mut self,
-        _args: bson::document::Document,
-    ) -> Option<Result<Option<bson::Bson>, ErrorCode>> {
-        Some(Err(RUNTIME_ERROR_NOT_IMPLEMENTED))
+    fn echo_1(&self, _args: bson::document::Document) -> Result<bson::Bson, RuntimeErrorCode> {
+        Err(RUNTIME_ERROR_NOT_IMPLEMENTED)
     }
 
     // same as echo but takes awhile and appends ' - Delayed!' to source string before returning
-    fn delay_echo_0(
-        &mut self,
-        request_cookie: Option<RequestCookie>,
-        mut args: bson::document::Document,
-    ) -> Option<Result<Option<bson::Bson>, ErrorCode>> {
-        if let Some(bson::Bson::String(val)) = args.get_mut("val") {
+    fn delay_echo_0(&mut self, cookie: Option<Cookie>, mut args: bson::document::Document) -> () {
+        let result = if let Some(bson::Bson::String(val)) = args.get_mut("val") {
             println!("TestApiSet::delay_echo_0(val): val = '{}'", val);
             // only enqueue response if a request cookie is provided
-            if let Some(request_cookie) = request_cookie {
-                val.push_str(" - Delayed!");
-                self.delay_echo_results.push_back((
-                    request_cookie,
-                    Ok(Some(bson::Bson::String(std::mem::take(val)))),
-                ));
-            }
             // async func so don't return result immediately
-            None
+            Ok(bson::Bson::String(std::mem::take(val)).into())
         } else {
-            Some(Err(RUNTIME_ERROR_INVALID_ARG))
+            Err(RUNTIME_ERROR_INVALID_ARG)
+        };
+
+        // enqueue result
+        if let Some(cookie) = cookie {
+            self.async_function_results.push((cookie, result))
         }
     }
 
-    fn sha256_0(
-        &mut self,
-        mut args: bson::document::Document,
-    ) -> Option<Result<Option<bson::Bson>, ErrorCode>> {
+    fn sha256_0(&self, mut args: bson::document::Document) -> Result<bson::Bson, RuntimeErrorCode> {
         if let Some(bson::Bson::Binary(val)) = args.get_mut("data") {
             let mut sha256 = Sha3_256::new();
             sha256.update(&val.bytes);
 
             let hash = sha256.finalize();
 
-            Some(Ok(Some(bson::Bson::String(HEXLOWER.encode(&hash)))))
+            Ok(bson::Bson::String(HEXLOWER.encode(&hash)))
         } else {
-            Some(Err(RUNTIME_ERROR_INVALID_ARG))
+            Err(RUNTIME_ERROR_INVALID_ARG)
         }
     }
-}
 
-impl ApiSet for TestApiSet {
-    fn namespace(&self) -> &str {
-        "test"
+    fn panic_0(&self, _args: bson::document::Document) -> Result<bson::Bson, RuntimeErrorCode> {
+        Err(RUNTIME_ERROR_PANIC)
     }
 
-    fn exec_function(
+    pub fn exec_function(
         &mut self,
+        cookie: Option<Cookie>,
+        namespace: &str,
         name: &str,
         version: i32,
         args: bson::document::Document,
-        request_cookie: Option<RequestCookie>,
-    ) -> Option<Result<Option<bson::Bson>, ErrorCode>> {
-        match (name, version) {
-            ("echo", 0) => self.echo_0(args),
-            ("echo", 1) => self.echo_1(args),
-            ("delay_echo", 0) => self.delay_echo_0(request_cookie, args),
-            ("sha256", 0) => self.sha256_0(args),
-            (name, version) => {
-                println!("received {{ name: '{}', version: {} }}", name, version);
-                Some(Err(ErrorCode::RequestFunctionInvalid))
+        mut packet_handler: PacketHandler,
+        out_packets: &mut Vec<Packet>,
+    ) -> Option<PacketHandler> {
+        let result = match (namespace, name, version) {
+            ("test", "echo", 0) => Some(self.echo_0(args)),
+            ("test", "echo", 1) => Some(self.echo_1(args)),
+            ("test", "delay_echo", 0) => {
+                if let Some(cookie) = cookie.as_ref() {
+                    packet_handler.notify_pending(cookie.clone(), out_packets);
+                }
+                // in real implementation this would go to some executor
+                // on another thread/process/etc
+                self.delay_echo_0(cookie.clone(), args);
+                None
             }
+            ("test", "sha256", 0) => Some(self.sha256_0(args)),
+            ("test", "panic", 0) => Some(self.panic_0(args)),
+            (namespace, name, version) => {
+                unreachable!(
+                    "received {{ namespace: '{namespace}' name: '{name}', version: {version} }}"
+                );
+            }
+        };
+
+        match (cookie, result) {
+            // no cookie provided, don't send result
+            (None, _) => Some(packet_handler),
+            // no result from function, so presume async
+            (_, None) => Some(packet_handler),
+            // function succeeded, so we must resolve it
+            (Some(cookie), Some(Ok(result))) => {
+                packet_handler.resolve_success(cookie, Some(result), out_packets);
+                Some(packet_handler)
+            }
+            // function failed, so we must send error
+            (Some(cookie), Some(Err(runtime_error_code))) => packet_handler.resolve_runtime_error(
+                cookie,
+                runtime_error_code,
+                None,
+                None,
+                out_packets,
+            ),
         }
     }
 
-    fn next_result(&mut self) -> Option<(RequestCookie, Result<Option<bson::Bson>, ErrorCode>)> {
-        self.delay_echo_results.pop_front()
+    pub fn resolve_async_functions(
+        &mut self,
+        mut packet_handler: PacketHandler,
+        out_packets: &mut Vec<Packet>,
+    ) -> Option<PacketHandler> {
+        for (cookie, result) in self.async_function_results.drain(..) {
+            match result {
+                Ok(result) => {
+                    packet_handler.resolve_success(cookie, result, out_packets);
+                }
+                Err(error_code) => {
+                    packet_handler = match packet_handler.resolve_runtime_error(
+                        cookie,
+                        error_code,
+                        None,
+                        None,
+                        out_packets,
+                    ) {
+                        Some(packet_handler) => packet_handler,
+                        None => return None,
+                    };
+                }
+            }
+        }
+        Some(packet_handler)
     }
 }
 
 #[test]
 fn test_honk_client_apiset() -> anyhow::Result<()> {
-    let socket_addr = SocketAddr::from(([127, 0, 0, 1], 0u16));
-    let listener = TcpListener::bind(socket_addr)?;
-    let socket_addr = listener.local_addr()?;
+    println!();
 
-    let stream1 = TcpStream::connect(socket_addr)?;
-    stream1.set_nonblocking(true)?;
-    let (stream2, _socket_addr) = listener.accept()?;
-    stream2.set_nonblocking(true)?;
+    const API_SET: &[ApiSet] = &[ApiSet {
+        namespace: "test",
+        function_declarations: &[
+            ("echo", 0i32),
+            ("echo", 1i32),
+            ("delay_echo", 0i32),
+            ("sha256", 0i32),
+            ("panic", 0i32),
+        ],
+    }];
 
-    let mut alice = Session::new(stream1);
-    let mut pat = Session::new(stream2);
+    // byte streams (raw data streams)
+    let mut alice_to_pat_bytes: Vec<u8> = Default::default();
+    let mut pat_to_alice_bytes: Vec<u8> = Default::default();
 
-    let mut test_api_set: TestApiSet = Default::default();
-    let alice_apisets: &mut [&mut dyn ApiSet] = &mut [&mut test_api_set];
+    // packet parsers (convert bytes to packets)
+    let mut alice_packet_parser: PacketParser = Default::default();
+    let mut pat_packet_parser: PacketParser = Default::default();
+
+    // packet streams
+    let mut alice_read_packets: Vec<Packet> = Default::default();
+    let mut alice_write_packets: Vec<Packet> = Default::default();
+    let mut pat_read_packets: Vec<Packet> = Default::default();
+    let mut pat_write_packets: Vec<Packet> = Default::default();
+
+    // packet handlers (converts packets to events to be handled)
+    let mut alice_packet_handler: PacketHandler =
+        PacketHandler::new(API_SET, vec![RUNTIME_ERROR_PANIC]);
+    let mut pat_packet_handler: PacketHandler =
+        PacketHandler::new(API_SET, vec![RUNTIME_ERROR_PANIC]);
+
+    // packet writers (convert packets to bytes)
+    let mut alice_packet_writer: PacketWriter = Default::default();
+    let mut pat_packet_writer: PacketWriter = Default::default();
+
+    // out test api implementations for each client
+    let mut alice_test_apis: TestApis = Default::default();
+    let mut _pat_test_apis: TestApis = Default::default();
 
     //
     // Pat calls remote test::echo_0 call
     //
 
-    println!("--- pat calling test::echo(val: \"Hello Alice!\")");
-    let sent_cookie = pat.client_call("test", "echo", 0, doc! {"val" : "Hello Alice!"})?;
+    {
+        println!("--- pat calling test::echo(val: \"Hello Alice!\")");
+        let sent_cookie = pat_packet_handler.call_remote(
+            "test".into(),
+            "echo".into(),
+            0i32,
+            doc! {"val" : "Hello Alice!"},
+            &mut pat_write_packets,
+        );
+        pat_packet_writer.try_write_packets(&mut pat_write_packets, &mut pat_to_alice_bytes)?;
 
-    println!("--- pat wits for response from alice");
-    let mut pat_sync_call_handled: bool = false;
-    while !pat_sync_call_handled {
-        alice.update(Some(alice_apisets))?;
-        pat.update(None)?;
-        if let Some(response) = pat.client_next_response() {
-            match response {
-                Response::Pending { cookie } => {
-                    panic!("received unexpected pending, cookie: {}", cookie);
-                }
-                Response::Success { cookie, result } => {
-                    assert_eq!(sent_cookie, cookie);
-                    if let Some(bson::Bson::String(result)) = result {
-                        assert_eq!(result, "Hello Alice!");
-                        pat_sync_call_handled = true;
-                    }
-                }
-                Response::Error { cookie, error_code } => {
-                    panic!(
-                        "received unexpected error: {}, cookie: {}",
-                        error_code, cookie
-                    );
-                }
-            }
+        println!("--- pat waits for response from alice");
+
+        // alice reads packets
+
+        let bytes_read = alice_packet_parser
+            .try_parse_packets(pat_to_alice_bytes.as_slice(), &mut alice_read_packets)
+            .expect("parse shouldn't fail");
+        pat_to_alice_bytes.drain(0..bytes_read);
+
+        // sanity checks
+        assert!(pat_to_alice_bytes.is_empty());
+        assert_eq!(alice_read_packets.len(), 1);
+
+        for packet in alice_read_packets.drain(..) {
+            alice_packet_handler = match alice_packet_handler
+                .handle_packet(packet, &mut alice_write_packets)
+                .expect("handle shouldn't fail")
+            {
+                (
+                    packet_handler,
+                    Event::FunctionCallRequestReceived {
+                        cookie,
+                        namespace,
+                        function,
+                        version,
+                        arguments,
+                    },
+                ) => alice_test_apis
+                    .exec_function(
+                        cookie,
+                        namespace.as_str(),
+                        function.as_str(),
+                        version,
+                        arguments,
+                        packet_handler,
+                        &mut alice_write_packets,
+                    )
+                    .unwrap(),
+                (_packet_handler, event) => panic!("unexpected event: {event:?}"),
+            };
         }
+        assert_eq!(alice_write_packets.len(), 1);
+        alice_packet_writer.try_write_packets(&mut alice_write_packets, &mut alice_to_pat_bytes)?;
+
+        // pat reads packets
+
+        let bytes_read = pat_packet_parser
+            .try_parse_packets(alice_to_pat_bytes.as_slice(), &mut pat_read_packets)
+            .expect("parse shouldn't fail");
+        alice_to_pat_bytes.drain(0..bytes_read);
+
+        // sanity checks
+        assert!(alice_to_pat_bytes.is_empty());
+        assert_eq!(pat_read_packets.len(), 1);
+
+        for packet in pat_read_packets.drain(..) {
+            pat_packet_handler = match pat_packet_handler
+                .handle_packet(packet, &mut pat_write_packets)
+                .expect("handle shouldn't fail")
+            {
+                (packet_handler, Event::RemoteFunctionCallComplete { cookie, result }) => {
+                    assert_eq!(sent_cookie, cookie);
+                    assert_eq!(result, Some(bson::Bson::String("Hello Alice!".into())));
+                    println!("--- pat handles remote function call complete");
+                    packet_handler
+                }
+                (_packet_handler, event) => panic!("unexpected event: {event:?}"),
+            };
+        }
+        assert!(pat_write_packets.is_empty());
     }
 
     //
     // Pat calls remote test::echo_0 call (with wrong arg)
     //
-    println!("--- pat calling test::echo(string: \"Hello Alice!\"), should fail because bad arg");
-    let sent_cookie = pat.client_call("test", "echo", 0, doc! {"string" : "Hello Alice!"})?;
 
-    println!("--- pat waits for response from alice");
-    let mut pat_bad_call_handled: bool = false;
-    while !pat_bad_call_handled {
-        alice.update(Some(alice_apisets))?;
-        pat.update(None)?;
-        if let Some(response) = pat.client_next_response() {
-            match response {
-                Response::Pending { cookie } => {
-                    panic!("received unexpected pending, cookie: {}", cookie);
-                }
-                Response::Success { cookie, result } => {
-                    panic!(
-                        "received unexpected result: {:?}, cookie: {}",
-                        result, cookie
-                    );
-                }
-                Response::Error { cookie, error_code } => {
-                    assert_eq!(sent_cookie, cookie);
-                    assert_eq!(error_code, RUNTIME_ERROR_INVALID_ARG);
-                    println!("--- pat received invlaid arg response");
-                    pat_bad_call_handled = true;
-                }
-            }
+    {
+        println!(
+            "--- pat calling test::echo(string: \"Hello Alice!\"), should fail because bad arg"
+        );
+        let sent_cookie = pat_packet_handler.call_remote(
+            "test".into(),
+            "echo".into(),
+            0i32,
+            doc! {"string" : "Hello Alice!"},
+            &mut pat_write_packets,
+        );
+        pat_packet_writer.try_write_packets(&mut pat_write_packets, &mut pat_to_alice_bytes)?;
+
+        println!("--- pat waits for response from alice");
+
+        // alice reads packets
+
+        let bytes_read = alice_packet_parser
+            .try_parse_packets(pat_to_alice_bytes.as_slice(), &mut alice_read_packets)
+            .expect("parse shouldn't fail");
+        pat_to_alice_bytes.drain(0..bytes_read);
+
+        // sanity checks
+        assert!(pat_to_alice_bytes.is_empty());
+        assert_eq!(alice_read_packets.len(), 1);
+
+        for packet in alice_read_packets.drain(..) {
+            alice_packet_handler = match alice_packet_handler
+                .handle_packet(packet, &mut alice_write_packets)
+                .expect("handle shouldn't fail")
+            {
+                (
+                    packet_handler,
+                    Event::FunctionCallRequestReceived {
+                        cookie,
+                        namespace,
+                        function,
+                        version,
+                        arguments,
+                    },
+                ) => alice_test_apis
+                    .exec_function(
+                        cookie,
+                        namespace.as_str(),
+                        function.as_str(),
+                        version,
+                        arguments,
+                        packet_handler,
+                        &mut alice_write_packets,
+                    )
+                    .unwrap(),
+                (_packet_handler, event) => panic!("unexpected event: {event:?}"),
+            };
         }
+        assert_eq!(alice_write_packets.len(), 1);
+        alice_packet_writer.try_write_packets(&mut alice_write_packets, &mut alice_to_pat_bytes)?;
+
+        // pat reads packets
+
+        let bytes_read = pat_packet_parser
+            .try_parse_packets(alice_to_pat_bytes.as_slice(), &mut pat_read_packets)
+            .expect("parse shouldn't fail");
+        alice_to_pat_bytes.drain(0..bytes_read);
+
+        // sanity checks
+        assert!(alice_to_pat_bytes.is_empty());
+        assert_eq!(pat_read_packets.len(), 1);
+
+        for packet in pat_read_packets.drain(..) {
+            pat_packet_handler = match pat_packet_handler
+                .handle_packet(packet, &mut pat_write_packets)
+                .expect("handle shouldn't fail")
+            {
+                (packet_handler, Event::RuntimeErrorCodeReceived { cookie, code, .. }) => {
+                    assert_eq!(Some(&sent_cookie), cookie.as_ref());
+                    assert_eq!(code, RUNTIME_ERROR_INVALID_ARG);
+                    println!("--- pat handles runtime error code received");
+                    packet_handler
+                }
+                (_packet_handler, event) => panic!("unexpected event: {event:?}"),
+            };
+        }
+        assert!(pat_write_packets.is_empty());
     }
 
     //
     // Pat calls v2 remote test::echo_1 call (which is not implemented)
     //
-    println!(
-        "--- pat calling test::echo_1(val: \"Hello Again!\"), should fail because not implemented"
-    );
-    let sent_cookie = pat.client_call("test", "echo", 1, doc! {"val" : "Hello Again!"})?;
 
-    println!("--- pat waits for response from alice");
-    let mut pat_bad_call_handled: bool = false;
-    while !pat_bad_call_handled {
-        alice.update(Some(alice_apisets))?;
-        pat.update(None)?;
-        if let Some(response) = pat.client_next_response() {
-            match response {
-                Response::Pending { cookie } => {
-                    panic!("received unexpected pending, cookie: {}", cookie);
-                }
-                Response::Success { cookie, result } => {
-                    panic!(
-                        "received unexpected result: {:?}, cookie: {}",
-                        result, cookie
-                    );
-                }
-                Response::Error { cookie, error_code } => {
-                    assert_eq!(sent_cookie, cookie);
-                    assert_eq!(error_code, RUNTIME_ERROR_NOT_IMPLEMENTED);
-                    println!("--- pat received not implemented response");
-                    pat_bad_call_handled = true;
-                }
-            }
+    {
+        println!(
+            "--- pat calling test::echo_1(val: \"Hello Again!\"), should fail because not implemented"
+        );
+        let sent_cookie = pat_packet_handler.call_remote(
+            "test".into(),
+            "echo".into(),
+            1i32,
+            doc! {"val" : "Hello Again!"},
+            &mut pat_write_packets,
+        );
+        pat_packet_writer.try_write_packets(&mut pat_write_packets, &mut pat_to_alice_bytes)?;
+
+        println!("--- pat waits for response from alice");
+
+        // alice reads packets
+
+        let bytes_read = alice_packet_parser
+            .try_parse_packets(pat_to_alice_bytes.as_slice(), &mut alice_read_packets)
+            .expect("parse shouldn't fail");
+        pat_to_alice_bytes.drain(0..bytes_read);
+
+        // sanity checks
+        assert!(pat_to_alice_bytes.is_empty());
+        assert_eq!(alice_read_packets.len(), 1);
+
+        for packet in alice_read_packets.drain(..) {
+            alice_packet_handler = match alice_packet_handler
+                .handle_packet(packet, &mut alice_write_packets)
+                .expect("handle shouldn't fail")
+            {
+                (
+                    packet_handler,
+                    Event::FunctionCallRequestReceived {
+                        cookie,
+                        namespace,
+                        function,
+                        version,
+                        arguments,
+                    },
+                ) => alice_test_apis
+                    .exec_function(
+                        cookie,
+                        namespace.as_str(),
+                        function.as_str(),
+                        version,
+                        arguments,
+                        packet_handler,
+                        &mut alice_write_packets,
+                    )
+                    .unwrap(),
+                (_packet_handler, event) => panic!("unexpected event: {event:?}"),
+            };
         }
+        assert_eq!(alice_write_packets.len(), 1);
+        alice_packet_writer.try_write_packets(&mut alice_write_packets, &mut alice_to_pat_bytes)?;
+
+        // pat reads packets
+
+        let bytes_read = pat_packet_parser
+            .try_parse_packets(alice_to_pat_bytes.as_slice(), &mut pat_read_packets)
+            .expect("parse shouldn't fail");
+        alice_to_pat_bytes.drain(0..bytes_read);
+
+        // sanity checks
+        assert!(alice_to_pat_bytes.is_empty());
+        assert_eq!(pat_read_packets.len(), 1);
+
+        for packet in pat_read_packets.drain(..) {
+            pat_packet_handler = match pat_packet_handler
+                .handle_packet(packet, &mut pat_write_packets)
+                .expect("handle shouldn't fail")
+            {
+                (packet_handler, Event::RuntimeErrorCodeReceived { cookie, code, .. }) => {
+                    assert_eq!(Some(&sent_cookie), cookie.as_ref());
+                    assert_eq!(code, RUNTIME_ERROR_NOT_IMPLEMENTED);
+                    println!("--- pat handles runtime error code received");
+                    packet_handler
+                }
+                (_packet_handler, event) => panic!("unexpected event: {event:?}"),
+            };
+        }
+        assert!(pat_write_packets.is_empty());
     }
 
     //
     // Pat calls test::delay_echo_0 which goes through the async machinery
     //
-    println!("--- pat calling test::delay_echo(val: \"Hello Delayed?\"), should succeed");
-    let sent_cookie = pat.client_call("test", "delay_echo", 0, doc! {"val" : "Hello Delayed?"})?;
 
-    println!("--- pat waits for ack from alice");
-    let mut pat_async_call_acked: bool = false;
-    while !pat_async_call_acked {
-        alice.update(Some(alice_apisets))?;
-        pat.update(None)?;
-        if let Some(response) = pat.client_next_response() {
-            match response {
-                Response::Pending { cookie } => {
-                    assert_eq!(sent_cookie, cookie);
-                    println!("--- pat received pending response");
-                    pat_async_call_acked = true;
-                }
-                Response::Error { cookie, error_code } => {
-                    panic!(
-                        "received unexpected error: {}, cookie: {}",
-                        error_code, cookie
-                    );
-                }
-                Response::Success { cookie, result } => {
-                    panic!(
-                        "received unexpected sucess: {:?}, cookie: {}",
-                        result, cookie
-                    );
-                }
-            }
+    {
+        println!("--- pat calling test::delay_echo(val: \"Hello Delayed?\"), should succeed");
+        let sent_cookie = pat_packet_handler.call_remote(
+            "test".into(),
+            "delay_echo".into(),
+            0i32,
+            doc! {"val" : "Hello Delayed?"},
+            &mut pat_write_packets,
+        );
+        pat_packet_writer.try_write_packets(&mut pat_write_packets, &mut pat_to_alice_bytes)?;
+
+        println!("--- pat waits for response from alice");
+
+        // alice reads packets
+
+        let bytes_read = alice_packet_parser
+            .try_parse_packets(pat_to_alice_bytes.as_slice(), &mut alice_read_packets)
+            .expect("parse shouldn't fail");
+        pat_to_alice_bytes.drain(0..bytes_read);
+
+        // sanity checks
+        assert!(pat_to_alice_bytes.is_empty());
+        assert_eq!(alice_read_packets.len(), 1);
+
+        for packet in alice_read_packets.drain(..) {
+            alice_packet_handler = match alice_packet_handler
+                .handle_packet(packet, &mut alice_write_packets)
+                .expect("handle shouldn't fail")
+            {
+                (
+                    packet_handler,
+                    Event::FunctionCallRequestReceived {
+                        cookie,
+                        namespace,
+                        function,
+                        version,
+                        arguments,
+                    },
+                ) => alice_test_apis
+                    .exec_function(
+                        cookie,
+                        namespace.as_str(),
+                        function.as_str(),
+                        version,
+                        arguments,
+                        packet_handler,
+                        &mut alice_write_packets,
+                    )
+                    .unwrap(),
+                (_packet_handler, event) => panic!("unexpected event: {event:?}"),
+            };
         }
+        alice_packet_handler = alice_test_apis
+            .resolve_async_functions(alice_packet_handler, &mut alice_write_packets)
+            .unwrap();
+        assert_eq!(alice_write_packets.len(), 2);
+        alice_packet_writer.try_write_packets(&mut alice_write_packets, &mut alice_to_pat_bytes)?;
+
+        // pat reads packets
+
+        let bytes_read = pat_packet_parser
+            .try_parse_packets(alice_to_pat_bytes.as_slice(), &mut pat_read_packets)
+            .expect("parse shouldn't fail");
+        alice_to_pat_bytes.drain(0..bytes_read);
+
+        // sanity checks
+        assert!(alice_to_pat_bytes.is_empty());
+        assert_eq!(pat_read_packets.len(), 2);
+
+        for packet in pat_read_packets.drain(..) {
+            pat_packet_handler = match pat_packet_handler
+                .handle_packet(packet, &mut pat_write_packets)
+                .expect("handle shouldn't fail")
+            {
+                (packet_handler, Event::RemoteFunctionCallAcknowledged { cookie }) => {
+                    assert_eq!(sent_cookie, cookie);
+                    println!("--- pat handles remote function call acknowledged");
+                    packet_handler
+                }
+                (packet_handler, Event::RemoteFunctionCallComplete { cookie, result }) => {
+                    assert_eq!(sent_cookie, cookie);
+                    assert_eq!(result, Some(bson::Bson::String("Hello Delayed?".into())));
+                    println!("--- pat handles remote function call complete");
+                    packet_handler
+                }
+                (_packet_handler, event) => panic!("unexpected event: {event:?}"),
+            };
+        }
+        assert!(pat_write_packets.is_empty());
     }
 
-    println!("--- pat waits for alice response");
-    let mut pat_async_call_handled: bool = false;
-    while !pat_async_call_handled {
-        alice.update(Some(alice_apisets))?;
-        pat.update(None)?;
-        if let Some(response) = pat.client_next_response() {
-            match response {
-                Response::Pending { cookie } => {
-                    panic!("received unexpected pending, cookie: {}", cookie);
-                }
-                Response::Error { cookie, error_code } => {
-                    panic!(
-                        "received unexpected error: {}, cookie: {}",
-                        error_code, cookie
-                    );
-                }
-                Response::Success { cookie, result } => {
-                    assert_eq!(sent_cookie, cookie);
-                    if let Some(bson::Bson::String(result)) = result {
-                        assert_eq!(result, "Hello Delayed? - Delayed!");
-                        println!("--- pat received success response");
-                        pat_async_call_handled = true;
-                    }
-                }
-            }
+    //
+    // Pat calls sha256 function multipe times
+    //
+
+    {
+        println!("--- pat calling test::sha256(data: [0x00..])");
+        let args = doc! {
+            "data" : bson::Bson::Binary(bson::Binary {
+                subtype: bson::spec::BinarySubtype::Generic,
+                bytes: vec![0x00u8; DEFAULT_MAX_MESSAGE_SIZE / 2],
+            }),
+        };
+        let sent_cookie1 = pat_packet_handler.call_remote(
+            "test".into(),
+            "sha256".into(),
+            0i32,
+            args,
+            &mut pat_write_packets,
+        );
+
+        println!("--- pat calling test::sha256(data: [0xff..])");
+        let args = doc! {
+            "data" : bson::Bson::Binary(bson::Binary {
+                subtype: bson::spec::BinarySubtype::Generic,
+                bytes: vec![0xffu8; DEFAULT_MAX_MESSAGE_SIZE / 2],
+            }),
+        };
+        let sent_cookie2 = pat_packet_handler.call_remote(
+            "test".into(),
+            "sha256".into(),
+            0i32,
+            args,
+            &mut pat_write_packets,
+        );
+
+        pat_packet_writer.try_write_packets(&mut pat_write_packets, &mut pat_to_alice_bytes)?;
+
+        println!("--- pat waits for response from alice");
+
+        // alice reads packets
+
+        let bytes_read = alice_packet_parser
+            .try_parse_packets(pat_to_alice_bytes.as_slice(), &mut alice_read_packets)
+            .expect("parse shouldn't fail");
+        pat_to_alice_bytes.drain(0..bytes_read);
+
+        // sanity checks
+        assert!(pat_to_alice_bytes.is_empty());
+        assert_eq!(alice_read_packets.len(), 2);
+
+        for packet in alice_read_packets.drain(..) {
+            alice_packet_handler = match alice_packet_handler
+                .handle_packet(packet, &mut alice_write_packets)
+                .expect("handle shouldn't fail")
+            {
+                (
+                    packet_handler,
+                    Event::FunctionCallRequestReceived {
+                        cookie,
+                        namespace,
+                        function,
+                        version,
+                        arguments,
+                    },
+                ) => alice_test_apis
+                    .exec_function(
+                        cookie,
+                        namespace.as_str(),
+                        function.as_str(),
+                        version,
+                        arguments,
+                        packet_handler,
+                        &mut alice_write_packets,
+                    )
+                    .unwrap(),
+                (_packet_handler, event) => panic!("unexpected event: {event:?}"),
+            };
         }
+        assert_eq!(alice_write_packets.len(), 2);
+        alice_packet_writer.try_write_packets(&mut alice_write_packets, &mut alice_to_pat_bytes)?;
+
+        // pat reads packets
+
+        let bytes_read = pat_packet_parser
+            .try_parse_packets(alice_to_pat_bytes.as_slice(), &mut pat_read_packets)
+            .expect("parse shouldn't fail");
+        alice_to_pat_bytes.drain(0..bytes_read);
+
+        // sanity checks
+        assert!(alice_to_pat_bytes.is_empty());
+        assert_eq!(pat_read_packets.len(), 2);
+
+        for packet in pat_read_packets.drain(..) {
+            pat_packet_handler = match pat_packet_handler
+                .handle_packet(packet, &mut pat_write_packets)
+                .expect("handle shouldn't fail")
+            {
+                (
+                    packet_handler,
+                    Event::RemoteFunctionCallComplete {
+                        cookie,
+                        result: Some(bson::Bson::String(result)),
+                    },
+                ) => {
+                    if cookie == sent_cookie1 {
+                        assert_eq!(
+                            result,
+                            "463c61ad03873aa9e82581205205acc3d3c8346c7037c43e4e241ee529f2dc27"
+                        );
+                    } else if cookie == sent_cookie2 {
+                        assert_eq!(
+                            result,
+                            "9bd2dc706dd5251ae8fad858931585c71a1b4587aa7ecb30e15880e1b9dcda16"
+                        );
+                    } else {
+                        panic!("unexpected cookie: {cookie:?}");
+                    }
+                    println!("--- pat handles remote function call complete");
+                    packet_handler
+                }
+                (_packet_handler, event) => panic!("unexpected event: {event:?}"),
+            };
+        }
+        assert!(pat_write_packets.is_empty());
     }
 
-    println!("--- pat calling test::sha256(data: [0x00..])");
-    let mut args: bson::document::Document = Default::default();
-    let data = vec![0u8; DEFAULT_MAX_MESSAGE_SIZE / 2];
-    args.insert(
-        "data",
-        bson::Bson::Binary(bson::Binary {
-            subtype: bson::spec::BinarySubtype::Generic,
-            bytes: data,
-        }),
-    );
+    //
+    // Pat calls fatal panic function
+    //
 
-    let cookie1 = pat.client_call("test", "sha256", 0, args)?;
+    {
+        println!("--- pat calling test::panic()");
+        let sent_cookie = pat_packet_handler.call_remote(
+            "test".into(),
+            "panic".into(),
+            0i32,
+            doc! {},
+            &mut pat_write_packets,
+        );
+        pat_packet_writer.try_write_packets(&mut pat_write_packets, &mut pat_to_alice_bytes)?;
 
-    println!("--- pat calling test::sha256(data: [0xff..])");
-    let mut args: bson::document::Document = Default::default();
-    let data = vec![0xFFu8; DEFAULT_MAX_MESSAGE_SIZE / 2];
-    args.insert(
-        "data",
-        bson::Bson::Binary(bson::Binary {
-            subtype: bson::spec::BinarySubtype::Generic,
-            bytes: data,
-        }),
-    );
+        println!("--- pat waits for response from alice");
 
-    let cookie2 = pat.client_call("test", "sha256", 0, args)?;
+        // alice reads packets
 
-    println!("--- pat waits for alice responses");
-    let mut pat_0x00_buffer_hashed: bool = false;
-    let mut pat_0xff_buffer_hashed: bool = false;
+        let bytes_read = alice_packet_parser
+            .try_parse_packets(pat_to_alice_bytes.as_slice(), &mut alice_read_packets)
+            .expect("parse shouldn't fail");
+        pat_to_alice_bytes.drain(0..bytes_read);
 
-    while !pat_0x00_buffer_hashed || !pat_0xff_buffer_hashed {
-        alice.update(Some(alice_apisets))?;
-        pat.update(None)?;
-        for response in pat.client_drain_responses() {
-            match response {
-                Response::Pending { cookie } => {
-                    panic!("received unexpected pending, cookie: {}", cookie);
-                }
-                Response::Error { cookie, error_code } => {
-                    panic!(
-                        "received unexpected error: {}, cookie: {}",
-                        error_code, cookie
+        // sanity checks
+        assert!(pat_to_alice_bytes.is_empty());
+        assert_eq!(alice_read_packets.len(), 1);
+
+        for packet in alice_read_packets.drain(..) {
+            match alice_packet_handler
+                .handle_packet(packet, &mut alice_write_packets)
+                .expect("handle shouldn't fail")
+            {
+                (
+                    packet_handler,
+                    Event::FunctionCallRequestReceived {
+                        cookie,
+                        namespace,
+                        function,
+                        version,
+                        arguments,
+                    },
+                ) => {
+                    let packet_handler = alice_test_apis.exec_function(
+                        cookie,
+                        namespace.as_str(),
+                        function.as_str(),
+                        version,
+                        arguments,
+                        packet_handler,
+                        &mut alice_write_packets,
                     );
+                    assert!(packet_handler.is_none());
+                    break;
                 }
-                Response::Success { cookie, result } => {
-                    println!("cookie: {}, result: {:?}", cookie, result);
-                    if let Some(bson::Bson::String(result)) = result {
-                        if cookie == cookie1 {
-                            pat_0x00_buffer_hashed = true;
-                            assert_eq!(
-                                result,
-                                "463c61ad03873aa9e82581205205acc3d3c8346c7037c43e4e241ee529f2dc27"
-                            );
-                            println!("--- pat received 0x00 buffer hash");
-                        } else if cookie == cookie2 {
-                            assert_eq!(
-                                result,
-                                "9bd2dc706dd5251ae8fad858931585c71a1b4587aa7ecb30e15880e1b9dcda16"
-                            );
-                            pat_0xff_buffer_hashed = true;
-                            println!("--- pat received 0xff buffer hash");
-                        }
-                    }
-                }
-            }
+                (_packet_handler, event) => panic!("unexpected event: {event:?}"),
+            };
         }
+        assert_eq!(alice_write_packets.len(), 1);
+        alice_packet_writer.try_write_packets(&mut alice_write_packets, &mut alice_to_pat_bytes)?;
+
+        // pat reads packets
+
+        let bytes_read = pat_packet_parser
+            .try_parse_packets(alice_to_pat_bytes.as_slice(), &mut pat_read_packets)
+            .expect("parse shouldn't fail");
+        alice_to_pat_bytes.drain(0..bytes_read);
+
+        // sanity checks
+        assert!(alice_to_pat_bytes.is_empty());
+        assert_eq!(pat_read_packets.len(), 1);
+
+        for packet in pat_read_packets.drain(..) {
+            match pat_packet_handler.handle_packet(packet, &mut pat_write_packets) {
+                Err(Error::FatalRuntimeErrorCodeReceived(error_code, cookie, message, data)) => {
+                    assert_eq!(error_code, RUNTIME_ERROR_PANIC);
+                    assert_eq!(cookie, Some(sent_cookie));
+                    assert!(message.is_none());
+                    assert!(data.is_none());
+                    println!("--- pat handles fatal runtime error code received");
+                    break;
+                }
+                Err(error) => panic!("unexpected error: {error:?}"),
+                Ok((_packet_handler, event)) => panic!("unexpected event: {event:?}"),
+            };
+        }
+        assert!(pat_write_packets.is_empty());
     }
 
     Ok(())

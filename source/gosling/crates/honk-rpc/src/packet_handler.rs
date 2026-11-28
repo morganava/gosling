@@ -43,8 +43,8 @@ pub type FunctionVersion = i32;
 // the Vec<FunctionDeclaration> is sorted by name
 #[derive(Debug)]
 pub struct ApiSet<'a> {
-    namespace: Namespace,
-    function_declarations: &'a [(FunctionName, FunctionVersion)],
+    pub namespace: Namespace,
+    pub function_declarations: &'a [(FunctionName, FunctionVersion)],
 }
 
 pub struct PacketHandler {
@@ -128,10 +128,9 @@ impl PacketHandler {
                 } else {
                     // check to see if the cookie is valid otherwise report
                     // runtime event
-                    if cookie.is_some()
-                        && !self
-                            .remote_pending_requests
-                            .remove(cookie.as_ref().unwrap())
+                    if cookie
+                        .as_ref()
+                        .is_some_and(|cookie| !self.remote_pending_requests.remove(cookie))
                     {
                         out_packets.push(Packet::Error {
                             cookie: None,
@@ -187,7 +186,10 @@ impl PacketHandler {
                     function.as_ref(),
                     version,
                 )) {
-                    // funciton regisetered, up to the implemeneter to now execute it
+                    // function regisetered, up to the implemeneter to now execute it
+                    if let Some(cookie) = cookie.as_ref() {
+                        self.local_pending_requests.insert(cookie.clone());
+                    }
                     let event = Event::FunctionCallRequestReceived {
                         cookie,
                         namespace,
@@ -270,7 +272,7 @@ impl PacketHandler {
 
     // notify remote caller function call is acknowledged
     // and result will come later
-    pub fn notify_pending(&self, cookie: Cookie, out_packets: &mut Vec<Packet>) -> () {
+    pub fn notify_pending(&self, cookie: Cookie, out_packets: &mut Vec<Packet>) {
         if self.local_pending_requests.contains(&cookie) {
             out_packets.push(Packet::ResponsePending { cookie });
         } else {
@@ -285,7 +287,7 @@ impl PacketHandler {
         cookie: Cookie,
         result: Option<bson::Bson>,
         out_packets: &mut Vec<Packet>,
-    ) -> () {
+    ) {
         if self.local_pending_requests.remove(&cookie) {
             out_packets.push(Packet::ResponseComplete { cookie, result });
         } else {
@@ -376,7 +378,7 @@ impl PacketHandler {
 }
 
 #[test]
-fn test_packet_handler_new() -> anyhow::Result<()> {
+fn test_packet_handler_new() {
     let api_sets: &mut [(&[ApiSet], Vec<RuntimeErrorCode>)] = &mut [
         // empty apiset and runtime errors is ok!
         (&[], vec![]),
@@ -426,13 +428,11 @@ fn test_packet_handler_new() -> anyhow::Result<()> {
         // println!("api_set: {api_set:?}, fatal_runtime_errors: {fatal_runtime_errors:?}");
         PacketHandler::new(&api_sets, std::mem::take(fatal_runtime_errors));
     }
-
-    Ok(())
 }
 
 #[test]
 #[should_panic]
-fn test_packet_handler_new_panic_duplicate_funcs() -> () {
+fn test_packet_handler_new_panic_duplicate_funcs() {
     let api_sets = &[ApiSet {
         namespace: "test",
         function_declarations: &[("hello_world", 0i32), ("hello_world", 0i32)],
@@ -442,7 +442,7 @@ fn test_packet_handler_new_panic_duplicate_funcs() -> () {
 
 #[test]
 #[should_panic]
-fn test_packet_handler_new_panic_duplicate_funcs_in_multiple_apisets() -> () {
+fn test_packet_handler_new_panic_duplicate_funcs_in_multiple_apisets() {
     let api_sets = &[
         ApiSet {
             namespace: "test",
@@ -457,7 +457,7 @@ fn test_packet_handler_new_panic_duplicate_funcs_in_multiple_apisets() -> () {
 }
 
 #[test]
-fn test_packet_handler_handle_packet() -> () {
+fn test_packet_handler_handle_packet() {
     // one function: test::hello_world and  one fatal errorcode: 1i32
     let api_set = &[ApiSet {
         namespace: "test",
@@ -467,8 +467,15 @@ fn test_packet_handler_handle_packet() -> () {
     const NONFATAL_RUNTIME_ERROR: RuntimeErrorCode = RuntimeErrorCode::new::<2i32>();
     let fatal_runtime_errors = vec![FATAL_RUNTIME_ERROR];
 
-    let test_vectors: &mut [(Vec<Packet>, Vec<Event>, Vec<Packet>, Option<Error>)] = &mut [
-        // remote repots the bson message we sent was too large
+    let test_vectors: &mut [(
+        Vec<Packet>,
+        Vec<Event>,
+        Vec<Packet>,
+        HashSet<Cookie>,
+        HashSet<Cookie>,
+        Option<Error>,
+    )] = &mut [
+        // remote reports the bson message we sent was too large
         (
             // received packets to handle
             vec![Packet::Error {
@@ -481,6 +488,10 @@ fn test_packet_handler_handle_packet() -> () {
             vec![],
             // expected packets to send back
             vec![],
+            // expected remote pending cookies
+            Default::default(),
+            // expectd local pending cookies
+            Default::default(),
             // expected error (if any)
             Some(Error::FatalProtocolErrorCodeReceived(
                 ProtocolErrorCode::MessageTooBig,
@@ -502,6 +513,10 @@ fn test_packet_handler_handle_packet() -> () {
             vec![],
             // expected packets to send back
             vec![],
+            // expected remote pending cookies
+            Default::default(),
+            // expectd local pending cookies
+            Default::default(),
             // expected error (if any)
             Some(Error::FatalRuntimeErrorCodeReceived(
                 FATAL_RUNTIME_ERROR.into(),
@@ -528,6 +543,10 @@ fn test_packet_handler_handle_packet() -> () {
             }],
             // expected packets to send back
             vec![],
+            // expected remote pending cookies
+            Default::default(),
+            // expectd local pending cookies
+            HashSet::<Cookie>::from([Cookie(0i64)]),
             // expected error (if any)
             None,
         ),
@@ -549,6 +568,10 @@ fn test_packet_handler_handle_packet() -> () {
             }],
             // expected packets to send back
             vec![],
+            // expected remote pending cookies
+            HashSet::<Cookie>::from([Cookie(0i64)]),
+            // expectd local pending cookies
+            HashSet::<Cookie>::from([Cookie(0i64)]),
             // expected error (if any)
             None,
         ),
@@ -570,6 +593,10 @@ fn test_packet_handler_handle_packet() -> () {
                 message: None,
                 data: None,
             }],
+            // expected remote pending cookies
+            Default::default(),
+            // expectd local pending cookies
+            Default::default(),
             // expected error (if any)
             Some(Error::InvalidRuntimeErrorReceived(
                 Cookie(1i64),
@@ -597,6 +624,10 @@ fn test_packet_handler_handle_packet() -> () {
                 message: None,
                 data: None,
             }],
+            // expected remote pending cookies
+            Default::default(),
+            // expectd local pending cookies
+            Default::default(),
             // expected error (if any)
             Some(Error::InvalidRequestReceived(
                 Some(Cookie(0i64)),
@@ -625,6 +656,10 @@ fn test_packet_handler_handle_packet() -> () {
             }],
             // expected packets to send back
             vec![],
+            // expected remote pending cookies
+            HashSet::<Cookie>::from([Cookie(0i64)]),
+            // expectd local pending cookies
+            HashSet::<Cookie>::from([Cookie(0i64), Cookie(1i64)]),
             // expected error (if any)
             None,
         ),
@@ -647,6 +682,10 @@ fn test_packet_handler_handle_packet() -> () {
                 message: None,
                 data: None,
             }],
+            // expected remote pending cookies
+            Default::default(),
+            // expectd local pending cookies
+            Default::default(),
             // expected error (if any)
             Some(Error::InvalidRequestReceived(
                 Some(Cookie(1i64)),
@@ -674,6 +713,10 @@ fn test_packet_handler_handle_packet() -> () {
                 message: None,
                 data: None,
             }],
+            // expected remote pending cookies
+            Default::default(),
+            // expectd local pending cookies
+            Default::default(),
             // expected error (if any)
             Some(Error::InvalidRequestReceived(
                 Some(Cookie(1i64)),
@@ -701,6 +744,10 @@ fn test_packet_handler_handle_packet() -> () {
                 message: None,
                 data: None,
             }],
+            // expected remote pending cookies
+            Default::default(),
+            // expectd local pending cookies
+            Default::default(),
             // expected error (if any)
             Some(Error::InvalidRequestReceived(
                 Some(Cookie(1i64)),
@@ -721,6 +768,10 @@ fn test_packet_handler_handle_packet() -> () {
             }],
             // expected packets to send back
             vec![],
+            // expected remote pending cookies
+            HashSet::<Cookie>::from([Cookie(0i64)]),
+            // expectd local pending cookies
+            HashSet::<Cookie>::from([Cookie(0i64)]),
             // expected error (if any)
             None,
         ),
@@ -739,6 +790,10 @@ fn test_packet_handler_handle_packet() -> () {
                 message: None,
                 data: None,
             }],
+            // expected remote pending cookies
+            Default::default(),
+            // expectd local pending cookies
+            Default::default(),
             // expected error (if any)
             Some(Error::InvalidPendingResponseReceived(Cookie(1i64))),
         ),
@@ -756,6 +811,10 @@ fn test_packet_handler_handle_packet() -> () {
             }],
             // expected packets to send back
             vec![],
+            // expected remote pending cookies
+            Default::default(),
+            // expectd local pending cookies
+            HashSet::<Cookie>::from([Cookie(0i64)]),
             // expected error (if any)
             None,
         ),
@@ -775,6 +834,10 @@ fn test_packet_handler_handle_packet() -> () {
                 message: None,
                 data: None,
             }],
+            // expected remote pending cookies
+            Default::default(),
+            // expectd local pending cookies
+            Default::default(),
             // expected error (if any)
             Some(Error::InvalidCompleteResponseReceived(
                 Cookie(1i64),
@@ -783,8 +846,14 @@ fn test_packet_handler_handle_packet() -> () {
         ),
     ];
 
-    for (read_packets, expected_events, expected_write_packets, expected_error) in
-        test_vectors.iter_mut()
+    for (
+        read_packets,
+        expected_events,
+        expected_write_packets,
+        expected_remote_pending_requests,
+        expected_local_pending_requests,
+        expected_error,
+    ) in test_vectors.iter_mut()
     {
         // println!("read_packets: {read_packets:?}, expected_events: {expected_events:?}, expected_write_packets: {expected_write_packets:?}, expected_error: {expected_error:?}");
 
@@ -799,10 +868,15 @@ fn test_packet_handler_handle_packet() -> () {
         packet_handler.remote_pending_requests.insert(Cookie(0i64));
         packet_handler.local_pending_requests.insert(Cookie(0i64));
 
+        let mut remote_pending_requests: HashSet<Cookie> = Default::default();
+        let mut local_pending_requests: HashSet<Cookie> = Default::default();
+
         for in_packet in read_packets.drain(..) {
             packet_handler = match packet_handler.handle_packet(in_packet, &mut write_packets) {
                 Ok((packet_handler, event)) => {
                     events.push(event);
+                    remote_pending_requests = packet_handler.remote_pending_requests.clone();
+                    local_pending_requests = packet_handler.local_pending_requests.clone();
                     packet_handler
                 }
                 Err(err) => {
@@ -813,12 +887,14 @@ fn test_packet_handler_handle_packet() -> () {
         }
         assert_eq!(expected_events, &events);
         assert_eq!(expected_write_packets, &write_packets);
+        assert_eq!(expected_remote_pending_requests, &remote_pending_requests);
+        assert_eq!(expected_local_pending_requests, &local_pending_requests);
         assert_eq!(expected_error, &error);
     }
 }
 
 #[test]
-fn test_packet_handler_notify_pending() -> () {
+fn test_packet_handler_notify_pending() {
     let api_set = &[ApiSet {
         namespace: "test",
         function_declarations: &[("hello_world", 0i32)],
@@ -840,7 +916,7 @@ fn test_packet_handler_notify_pending() -> () {
 
 #[test]
 #[should_panic]
-fn test_packet_handler_invalid_notify_pending() -> () {
+fn test_packet_handler_invalid_notify_pending() {
     let api_set = &[ApiSet {
         namespace: "test",
         function_declarations: &[("hello_world", 0i32)],
@@ -852,7 +928,7 @@ fn test_packet_handler_invalid_notify_pending() -> () {
 }
 
 #[test]
-fn test_packet_handler_resolve_success() -> () {
+fn test_packet_handler_resolve_success() {
     let api_set = &[ApiSet {
         namespace: "test",
         function_declarations: &[("hello_world", 0i32)],
@@ -875,7 +951,7 @@ fn test_packet_handler_resolve_success() -> () {
 
 #[test]
 #[should_panic]
-fn test_packet_handler_invalid_resolve_success() -> () {
+fn test_packet_handler_invalid_resolve_success() {
     let api_set = &[ApiSet {
         namespace: "test",
         function_declarations: &[("hello_world", 0i32)],
@@ -887,7 +963,7 @@ fn test_packet_handler_invalid_resolve_success() -> () {
 }
 
 #[test]
-fn test_packet_handler_resolve_runtime_error() -> () {
+fn test_packet_handler_resolve_runtime_error() {
     let api_set = &[ApiSet {
         namespace: "test",
         function_declarations: &[("hello_world", 0i32)],
@@ -921,7 +997,7 @@ fn test_packet_handler_resolve_runtime_error() -> () {
     ];
 
     for (code, expected_packets, expected_is_some) in runtime_errors {
-        println!("code: {code:?}, expected_packets: {expected_packets:?}, expected_is_some: {expected_is_some}");
+        // println!("code: {code:?}, expected_packets: {expected_packets:?}, expected_is_some: {expected_is_some}");
         let mut packet_handler = PacketHandler::new(api_set, fatal_runtime_errors.clone());
         packet_handler.local_pending_requests.insert(Cookie(0i64));
 
@@ -936,7 +1012,7 @@ fn test_packet_handler_resolve_runtime_error() -> () {
 
 #[test]
 #[should_panic]
-fn test_packet_handler_invalid_runtime_error() -> () {
+fn test_packet_handler_invalid_runtime_error() {
     let api_set = &[ApiSet {
         namespace: "test",
         function_declarations: &[("hello_world", 0i32)],
@@ -956,7 +1032,7 @@ fn test_packet_handler_invalid_runtime_error() -> () {
 }
 
 #[test]
-fn test_packet_handle_signal_runtime_error() -> () {
+fn test_packet_handle_signal_runtime_error() {
     const FATAL_RUNTIME_ERROR: RuntimeErrorCode = RuntimeErrorCode::new::<1i32>();
     const NONFATAL_RUNTIME_ERROR: RuntimeErrorCode = RuntimeErrorCode::new::<2i32>();
     let fatal_runtime_errors = vec![FATAL_RUNTIME_ERROR];
@@ -995,7 +1071,7 @@ fn test_packet_handle_signal_runtime_error() -> () {
 }
 
 #[test]
-fn test_packet_handler_call_remote() -> () {
+fn test_packet_handler_call_remote() {
     let mut out_packets: Vec<Packet> = Default::default();
     let mut packet_handler = PacketHandler::new(&[], vec![]);
 
@@ -1009,7 +1085,10 @@ fn test_packet_handler_call_remote() -> () {
         ),
         Cookie(0i64)
     );
-
+    assert_eq!(
+        packet_handler.remote_pending_requests,
+        HashSet::from([Cookie(0i64)])
+    );
     assert_eq!(
         packet_handler.call_remote(
             "test".into(),
@@ -1019,6 +1098,10 @@ fn test_packet_handler_call_remote() -> () {
             &mut out_packets
         ),
         Cookie(1i64)
+    );
+    assert_eq!(
+        packet_handler.remote_pending_requests,
+        HashSet::from([Cookie(0i64), Cookie(1i64)])
     );
     assert_eq!(
         vec![
