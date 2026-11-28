@@ -8,8 +8,7 @@ publish = false
 cargo-fuzz = true
 
 [dependencies]
-bson = "2.0"
-libfuzzer-sys = { version = "0.4", features = ["arbitrary-derive"] }
+libfuzzer-sys = { version = "0.4" }
 
 [dependencies.honk-rpc]
 path = ".."
@@ -22,7 +21,7 @@ members = ["."]
 debug = 1
 
 [[bin]]
-name = "fuzz_session"
-path = "fuzz_targets/fuzz_session.rs"
+name = "fuzz_packet_parser"
+path = "fuzz_targets/fuzz_packet_parser.rs"
 test = false
 doc = false
