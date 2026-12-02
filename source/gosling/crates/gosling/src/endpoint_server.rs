@@ -7,7 +7,6 @@ use std::net::TcpStream;
 use bson::doc;
 use bson::spec::BinarySubtype;
 use bson::{Binary, Bson};
-use honk_rpc::honk_rpc::{ApiSet, ErrorCode, RequestCookie, Session};
 use rand::rngs::OsRng;
 use rand::{rand_core, TryRngCore};
 use tor_interface::tor_crypto::*;
@@ -23,7 +22,7 @@ use crate::gosling::*;
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
     #[error("HonkRPC method failed: {0}")]
-    HonkRPCFailure(#[from] honk_rpc::honk_rpc::Error),
+    HonkRPCFailure(#[from] honk_rpc::Error),
 
     #[error("server is in invalid state: {0}")]
     InvalidState(String),
@@ -36,6 +35,9 @@ pub enum Error {
 
     #[error("OsRng::try_fill_bytes() failed: {0}")]
     OsRngTryFillBytesFailure(#[from] rand_core::OsError),
+
+    #[error("Not Implemented")]
+    NotImplemented,
 }
 
 pub(crate) enum EndpointServerEvent {
@@ -72,13 +74,13 @@ enum EndpointServerState {
 
 pub(crate) struct EndpointServer {
     // Session Data
-    rpc: Option<Session<TcpStream>>,
+    // rpc: Option<Session<TcpStream>>,
     pub server_identity: V3OnionServiceId,
     allowed_client_identity: V3OnionServiceId,
 
     // State Machine Data
     state: EndpointServerState,
-    begin_handshake_request_cookie: Option<RequestCookie>,
+    begin_handshake_request_cookie: Option<honk_rpc::Cookie>,
     client_identity: Option<V3OnionServiceId>,
     requested_channel: Option<AsciiString>,
     server_cookie: Option<ServerCookie>,
@@ -100,12 +102,12 @@ impl EndpointServer {
     }
 
     pub fn new(
-        rpc: Session<TcpStream>,
+        // rpc: Session<TcpStream>,
         client_identity: V3OnionServiceId,
         server_identity: V3OnionServiceId,
     ) -> Self {
         EndpointServer {
-            rpc: Some(rpc),
+            // rpc: Some(rpc),
             server_identity,
             allowed_client_identity: client_identity,
             state: EndpointServerState::WaitingForBeginHandshake,
@@ -122,6 +124,7 @@ impl EndpointServer {
     }
 
     pub fn update(&mut self) -> Result<Option<EndpointServerEvent>, Error> {
+/*
         if let Some(mut rpc) = std::mem::take(&mut self.rpc) {
             match rpc.update(Some(&mut [self])) {
                 Ok(()) => {
@@ -215,6 +218,8 @@ impl EndpointServer {
         }
 
         Ok(None)
+*/
+        Err(Error::NotImplemented)
     }
 
     pub fn handle_channel_request_received(
@@ -222,7 +227,7 @@ impl EndpointServer {
         client_requested_channel_valid: bool,
     ) -> Result<(), Error> {
         match(&self.state,
-              self.begin_handshake_request_cookie,
+              self.begin_handshake_request_cookie.as_ref(),
               self.client_identity.as_ref(),
               self.requested_channel.as_ref(),
               self.server_cookie.as_ref(),
@@ -247,6 +252,7 @@ impl EndpointServer {
     }
 }
 
+/*
 impl ApiSet for EndpointServer {
     fn namespace(&self) -> &str {
         "gosling_endpoint"
@@ -430,3 +436,4 @@ impl ApiSet for EndpointServer {
         }
     }
 }
+*/

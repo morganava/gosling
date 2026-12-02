@@ -7,9 +7,6 @@ use std::net::TcpStream;
 use bson::doc;
 use bson::spec::BinarySubtype;
 use bson::{Binary, Bson};
-use honk_rpc::honk_rpc::{
-    get_message_overhead, get_response_section_size, ApiSet, ErrorCode, RequestCookie, Session,
-};
 use rand::rngs::OsRng;
 use rand::{rand_core, TryRngCore};
 use tor_interface::tor_crypto::*;
@@ -25,7 +22,7 @@ use crate::gosling::*;
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
     #[error("HonkRPC method failed: {0}")]
-    HonkRPCFailure(#[from] honk_rpc::honk_rpc::Error),
+    HonkRPCFailure(#[from] honk_rpc::Error),
 
     #[error("server is in invalid state: {0}")]
     InvalidState(String),
@@ -41,6 +38,9 @@ pub enum Error {
 
     #[error("OsRng::try_fill_bytes() failed: {0}")]
     OsRngTryFillBytesFailure(#[from] rand_core::OsError),
+
+    #[error("Not Implemented")]
+    NotImplemented,
 }
 
 #[allow(clippy::large_enum_variant)]
@@ -92,17 +92,17 @@ enum IdentityServerState {
 
 pub(crate) struct IdentityServer {
     // Session Data
-    rpc: Option<Session<TcpStream>>,
+    // rpc: Option<Session<TcpStream>>,
     server_identity: V3OnionServiceId,
 
     // State Machine Data
     state: IdentityServerState,
-    begin_handshake_request_cookie: Option<RequestCookie>,
+    begin_handshake_request_cookie: Option<honk_rpc::Cookie>,
     client_identity: Option<V3OnionServiceId>,
     requested_endpoint: Option<AsciiString>,
     server_cookie: Option<ServerCookie>,
     endpoint_challenge: Option<bson::document::Document>,
-    send_response_request_cookie: Option<RequestCookie>,
+    send_response_request_cookie: Option<honk_rpc::Cookie>,
     client_auth_key: Option<X25519PublicKey>,
     challenge_response: Option<bson::document::Document>,
     endpoint_private_key: Option<Ed25519PrivateKey>,
@@ -126,10 +126,12 @@ impl IdentityServer {
         format!("{{ state: {:?}, begin_handshake_request_cookie: {:?}, client_identity: {:?}, requested_endpoint: {:?}, server_cookie: {:?}, endpoint_challenge: {:?}, send_response_request_cookie: {:?}, client_auth_key: {:?}, challenge_response: {:?}, endpoint_private_key: {:?} }}", self.state, self.begin_handshake_request_cookie, self.client_identity, self.requested_endpoint, self.server_cookie, self.endpoint_challenge, self.send_response_request_cookie, self.client_auth_key, self.challenge_response, self.endpoint_private_key)
     }
 
-    pub fn new(rpc: Session<TcpStream>, server_identity: V3OnionServiceId) -> Self {
+    pub fn new(
+        // rpc: Session<TcpStream>,
+        server_identity: V3OnionServiceId) -> Self {
         IdentityServer {
             // Session Data
-            rpc: Some(rpc),
+            // rpc: Some(rpc),
             server_identity,
 
             // State Machine Data
@@ -154,6 +156,7 @@ impl IdentityServer {
     }
 
     pub fn update(&mut self) -> Result<Option<IdentityServerEvent>, Error> {
+/*
         // need to remove ownership of the HonkRPC session from Self
         // before being able to pass self into the session update method
         if let Some(mut rpc) = std::mem::take(&mut self.rpc) {
@@ -283,6 +286,8 @@ impl IdentityServer {
         }
 
         Ok(None)
+*/
+        Err(Error::NotImplemented)
     }
 
     pub fn handle_endpoint_request_received(
@@ -291,6 +296,7 @@ impl IdentityServer {
         endpoint_valid: bool,
         endpoint_challenge: bson::document::Document,
     ) -> Result<(), Error> {
+/*
         match (
             &self.state,
             self.rpc.as_ref(),
@@ -342,6 +348,8 @@ impl IdentityServer {
                 Err(Error::IncorrectUsage("handle_endpoint_request_received() may only be called after EndpointRequestReceived has been returned from update(), and it may only be called once".to_string()))
             }
         }
+*/
+        Err(Error::NotImplemented)
     }
 
     pub fn handle_challenge_response_received(
@@ -350,7 +358,7 @@ impl IdentityServer {
     ) -> Result<(), Error> {
         match (
             &self.state,
-            self.begin_handshake_request_cookie,
+            self.begin_handshake_request_cookie.as_ref(),
             self.client_identity.as_ref(),
             self.requested_endpoint.as_ref(),
             self.server_cookie.as_ref(),
@@ -383,6 +391,7 @@ impl IdentityServer {
     }
 }
 
+/*
 impl ApiSet for IdentityServer {
     fn namespace(&self) -> &str {
         "gosling_identity"
@@ -698,3 +707,4 @@ impl ApiSet for IdentityServer {
         }
     }
 }
+*/

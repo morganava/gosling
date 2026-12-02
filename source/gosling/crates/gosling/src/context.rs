@@ -5,7 +5,6 @@ use std::net::TcpStream;
 use std::time::Duration;
 
 // extern crates
-use honk_rpc::honk_rpc::*;
 use tor_interface::tor_crypto::*;
 use tor_interface::tor_provider::*;
 
@@ -52,7 +51,7 @@ pub enum Error {
 
     /// An underlying `honk_rpc::honk_rpc::Error`
     #[error(transparent)]
-    HonkRpc(#[from] honk_rpc::honk_rpc::Error),
+    HonkRpc(#[from] honk_rpc::Error),
 
     /// An underlying `tor_interface::tor_crypto::Error`
     #[error(transparent)]
@@ -433,12 +432,12 @@ impl Context {
             )?
             .into();
         stream.set_nonblocking(true)?;
-        let mut client_rpc = Session::new(stream);
-        client_rpc.set_max_wait_time(self.identity_timeout);
-        client_rpc.set_max_message_size(self.identity_max_message_size)?;
+        // let mut client_rpc = Session::new(stream);
+        // client_rpc.set_max_wait_time(self.identity_timeout);
+        // client_rpc.set_max_message_size(self.identity_max_message_size)?;
 
         let ident_client = IdentityClient::new(
-            client_rpc,
+            // client_rpc,
             identity_server_id,
             endpoint,
             self.identity_private_key.clone(),
@@ -602,12 +601,12 @@ impl Context {
             .into();
         stream.set_nonblocking(true)?;
 
-        let mut session = Session::new(stream);
-        session.set_max_wait_time(self.endpoint_timeout);
-        session.set_max_message_size(DEFAULT_ENDPOINT_MAX_MESSAGE_SIZE)?;
+        // let mut session = Session::new(stream);
+        // session.set_max_wait_time(self.endpoint_timeout);
+        // session.set_max_message_size(DEFAULT_ENDPOINT_MAX_MESSAGE_SIZE)?;
 
         let endpoint_client = EndpointClient::new(
-            session,
+            // session,
             endpoint_server_id,
             channel,
             self.identity_private_key.clone(),
@@ -733,11 +732,13 @@ impl Context {
                 return Ok(None);
             }
 
-            let mut server_rpc = Session::new(stream);
-            server_rpc.set_max_wait_time(identity_timeout);
-            server_rpc.set_max_message_size(identity_max_message_size)?;
+            // let mut server_rpc = Session::new(stream);
+            // server_rpc.set_max_wait_time(identity_timeout);
+            // server_rpc.set_max_message_size(identity_max_message_size)?;
             let service_id = V3OnionServiceId::from_private_key(identity_private_key);
-            let identity_server = IdentityServer::new(server_rpc, service_id);
+            let identity_server = IdentityServer::new(
+                // server_rpc,
+                service_id);
 
             Ok(Some(identity_server))
         } else {
@@ -757,12 +758,12 @@ impl Context {
                 return Ok(None);
             }
 
-            let mut server_rpc = Session::new(stream);
-            server_rpc.set_max_wait_time(endpoint_timeout);
-            server_rpc.set_max_message_size(DEFAULT_ENDPOINT_MAX_MESSAGE_SIZE)?;
+            // let mut server_rpc = Session::new(stream);
+            // server_rpc.set_max_wait_time(endpoint_timeout);
+            // server_rpc.set_max_message_size(DEFAULT_ENDPOINT_MAX_MESSAGE_SIZE)?;
 
             let endpoint_server = EndpointServer::new(
-                server_rpc,
+                // server_rpc,
                 client_service_id.clone(),
                 endpoint_service_id.clone(),
             );

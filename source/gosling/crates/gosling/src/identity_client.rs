@@ -7,9 +7,6 @@ use std::net::TcpStream;
 use bson::doc;
 use bson::spec::BinarySubtype;
 use bson::{Binary, Bson};
-use honk_rpc::honk_rpc::{
-    get_message_overhead, get_request_section_size, RequestCookie, Response, Session,
-};
 use rand::rngs::OsRng;
 use rand::{rand_core, TryRngCore};
 use tor_interface::tor_crypto::*;
@@ -28,7 +25,7 @@ pub enum Error {
     ClientCreationFailed(#[source] tor_interface::tor_crypto::Error),
 
     #[error("HonkRPC method failed: {0}")]
-    HonkRPCFailure(#[from] honk_rpc::honk_rpc::Error),
+    HonkRPCFailure(#[from] honk_rpc::Error),
 
     #[error("client received unexpected response: {0}")]
     UnexpectedResponseReceived(String),
@@ -44,6 +41,9 @@ pub enum Error {
 
     #[error("OsRng::try_fill_bytes() failed: {0}")]
     OsRngTryFillBytesFailure(#[from] rand_core::OsError),
+
+    #[error("Not Implemented")]
+    NotImplemented,
 }
 
 pub(crate) enum IdentityClientEvent {
@@ -73,7 +73,7 @@ pub(crate) enum IdentityClientState {
 //
 pub(crate) struct IdentityClient {
     // session data
-    rpc: Session<TcpStream>,
+    // rpc: Session<TcpStream>,
     server_service_id: V3OnionServiceId,
     requested_endpoint: AsciiString,
     client_service_id: V3OnionServiceId,
@@ -83,10 +83,10 @@ pub(crate) struct IdentityClient {
 
     // state machine data
     state: IdentityClientState,
-    begin_handshake_request_cookie: Option<RequestCookie>,
+    begin_handshake_request_cookie: Option<honk_rpc::Cookie>,
     server_cookie: Option<ServerCookie>,
     endpoint_challenge_response: Option<bson::document::Document>,
-    send_response_request_cookie: Option<RequestCookie>,
+    send_response_request_cookie: Option<honk_rpc::Cookie>,
 }
 
 impl IdentityClient {
@@ -95,14 +95,14 @@ impl IdentityClient {
     }
 
     pub fn new(
-        rpc: Session<TcpStream>,
+        // rpc: Session<TcpStream>,
         server_service_id: V3OnionServiceId,
         requested_endpoint: AsciiString,
         client_identity_ed25519_private: Ed25519PrivateKey,
         client_authorization_key_private: X25519PrivateKey,
     ) -> Result<Self, Error> {
         Ok(Self {
-            rpc,
+            // rpc,
             server_service_id,
             requested_endpoint,
             client_service_id: V3OnionServiceId::from_private_key(&client_identity_ed25519_private),
@@ -122,6 +122,7 @@ impl IdentityClient {
     }
 
     pub fn update(&mut self) -> Result<Option<IdentityClientEvent>, Error> {
+/*
         if self.state == IdentityClientState::HandshakeComplete {
             return Err(Error::IncorrectUsage("update() may not be called after HandshakeComplete has been returned from previous update() call".to_string()));
         }
@@ -386,12 +387,15 @@ impl IdentityClient {
             }
         }
         Ok(None)
+*/
+        Err(Error::NotImplemented)
     }
 
     pub fn send_response(
         &mut self,
         challenge_response: bson::document::Document,
     ) -> Result<(), Error> {
+/*
         match (
             &self.state,
             self.begin_handshake_request_cookie,
@@ -427,5 +431,7 @@ impl IdentityClient {
             }
             _ => Err(Error::IncorrectUsage("send_response() may only be called after ChallengeReceived event has been returned from update(), and it may only be called once".to_string()))
         }
+*/
+        Err(Error::NotImplemented)
     }
 }

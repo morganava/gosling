@@ -4,10 +4,13 @@ set(gosling_sources
     src/context.rs
     src/endpoint_client.rs
     src/endpoint_server.rs
+    src/error.rs
     src/gosling.rs
     src/identity_client.rs
     src/identity_server.rs
-    src/lib.rs)
+    src/lib.rs
+    src/packet_handler.rs
+)
 
 set(gosling_outputs
     ${CARGO_TARGET_DIR}/${CARGO_PROFILE}/libgosling.d

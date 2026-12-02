@@ -16,9 +16,9 @@ features = ["arti-client-tor-provider", "legacy-tor-provider", "mock-tor-provide
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
 
 [dependencies]
-bson = "2.0"
+bson = "3.0"
 data-encoding = "2.0"
-honk-rpc = { version = "0.3", path = "../honk-rpc" }
+honk-rpc = { version = "0.4", path = "../honk-rpc" }
 num_enum = "0.6"
 rand = "0.9"
 thiserror = "1.0"

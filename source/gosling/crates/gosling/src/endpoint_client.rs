@@ -7,7 +7,6 @@ use std::net::TcpStream;
 use bson::doc;
 use bson::spec::BinarySubtype;
 use bson::{Binary, Bson};
-use honk_rpc::honk_rpc::{RequestCookie, Response, Session};
 use rand::rngs::OsRng;
 use rand::{rand_core, TryRngCore};
 use tor_interface::tor_crypto::*;
@@ -23,7 +22,7 @@ use crate::gosling::*;
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
     #[error("HonkRPC method failed: {0}")]
-    HonkRPCFailure(#[from] honk_rpc::honk_rpc::Error),
+    HonkRPCFailure(#[from] honk_rpc::Error),
 
     #[error("client received unexpected response: {0}")]
     UnexpectedResponseReceived(String),
@@ -36,6 +35,9 @@ pub enum Error {
 
     #[error("OsRng::try_fill_bytes() failed: {0}")]
     OsRngTryFillBytesFailure(#[from] rand_core::OsError),
+
+    #[error("Not Implemented")]
+    NotImplemented,
 }
 
 pub(crate) enum EndpointClientEvent {
@@ -52,7 +54,7 @@ enum EndpointClientState {
 
 pub(crate) struct EndpointClient {
     // session data
-    rpc: Option<Session<TcpStream>>,
+    // rpc: Option<Session<TcpStream>>,
     pub server_service_id: V3OnionServiceId,
     pub requested_channel: AsciiString,
     client_service_id: V3OnionServiceId,
@@ -60,8 +62,8 @@ pub(crate) struct EndpointClient {
 
     // state machine data
     state: EndpointClientState,
-    begin_handshake_request_cookie: Option<RequestCookie>,
-    send_response_request_cookie: Option<RequestCookie>,
+    begin_handshake_request_cookie: Option<honk_rpc::Cookie>,
+    send_response_request_cookie: Option<honk_rpc::Cookie>,
 }
 
 impl EndpointClient {
@@ -70,13 +72,13 @@ impl EndpointClient {
     }
 
     pub fn new(
-        rpc: Session<TcpStream>,
+        // rpc: Session<TcpStream>,
         server_service_id: V3OnionServiceId,
         requested_channel: AsciiString,
         client_ed25519_private: Ed25519PrivateKey,
     ) -> Self {
         Self {
-            rpc: Some(rpc),
+            // rpc: Some(rpc),
             server_service_id,
             requested_channel,
             client_service_id: V3OnionServiceId::from_private_key(&client_ed25519_private),
@@ -89,6 +91,7 @@ impl EndpointClient {
     }
 
     pub fn update(&mut self) -> Result<Option<EndpointClientEvent>, Error> {
+/*
         if self.state == EndpointClientState::HandshakeComplete {
             return Err(Error::IncorrectUsage("update() may not be called after HandshakeComplete has been returned from previous update() call".to_string()));
         }
@@ -285,5 +288,7 @@ impl EndpointClient {
         } else {
             Err(Error::InvalidState(self.get_state()))
         }
+*/
+        Err(Error::NotImplemented)
     }
 }

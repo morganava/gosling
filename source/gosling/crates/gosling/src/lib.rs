@@ -22,3 +22,6 @@ mod identity_client;
 pub mod identity_server;
 #[cfg(not(fuzzing))]
 mod identity_server;
+
+mod error;
+mod packet_handler;
